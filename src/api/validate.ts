@@ -104,6 +104,13 @@ export function parseOfferId(body: unknown): string {
   return offerId;
 }
 
+/** Optional quoteId from a refund quote. */
+export function parseQuoteId(body: unknown): string | undefined {
+  if (!isObject(body) || body.quoteId === undefined || body.quoteId === '') return undefined;
+  if (typeof body.quoteId !== 'string') throw new ValidationError('quoteId must be a string');
+  return body.quoteId.trim() || undefined;
+}
+
 /** Turns a passenger's ancillaryIds into the options loaded for the offer, one per journey (bags) or segment (seats). */
 function parseAncillaryIds(
   value: unknown,

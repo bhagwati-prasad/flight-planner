@@ -287,6 +287,77 @@ describe('REST API', () => {
     );
   });
 
+  /** A held booking with one adult; ticketed unless asked not to. */
+  async function mockBooking(ticketed = true) {
+    const search = await call('POST', '/mock/search', { ...oneWay, passengers: { adults: 1 } });
+    const priced = await call('POST', '/mock/price', { offerId: search.json.data[1].id });
+    const booked = await call('POST', '/mock/bookings', {
+      offerId: priced.json.data.id,
+      passengers: [{ ...passengers[0], document: undefined }],
+      contact,
+    });
+    const id = booked.json.data.id;
+    if (ticketed) await call('POST', `/mock/bookings/${id}/ticket`);
+    return { id, total: booked.json.data.price.total };
+  }
+
+  it('voids a ticketed booking', async () => {
+    const held = await mockBooking(false);
+    const early = await call('POST', `/mock/bookings/${held.id}/void`);
+    assert.equal(early.status, 502);
+    assert.equal(early.json.error.code, 'NOT_TICKETED');
+
+    const { id } = await mockBooking();
+    const voided = await call('POST', `/mock/bookings/${id}/void`);
+    assert.equal(voided.status, 200);
+    assert.equal(voided.json.data.type, 'VOID');
+    assert.match(voided.json.data.orderId, /^VOID\d{8}$/);
+
+    const read = await call('GET', `/mock/bookings/${id}`);
+    assert.equal(read.json.data.status, 'cancelled');
+    assert.deepEqual(
+      read.json.data.afterSales.map((o: any) => [o.type, o.id, o.status]),
+      [['VOID', voided.json.data.orderId, 'VOIDED']],
+    );
+  });
+
+  it('quotes a refund, checks the quote again, then requests the refund', async () => {
+    const { id, total } = await mockBooking();
+
+    const first = await call('POST', `/mock/bookings/${id}/refund-quote`);
+    assert.equal(first.status, 200);
+    assert.equal(first.json.data.ready, false);
+    const { quoteId } = first.json.data;
+
+    const badQuote = await call('POST', `/mock/bookings/${id}/refund-quote`, { quoteId: 42 });
+    assert.equal(badQuote.status, 400);
+
+    const quote = await call('POST', `/mock/bookings/${id}/refund-quote`, { quoteId });
+    assert.equal(quote.json.data.ready, true);
+    assert.deepEqual(quote.json.data.refundAmount, { amount: total - 100, currency: 'USD' });
+    assert.deepEqual(quote.json.data.nonRefundable, { amount: 100, currency: 'USD' });
+
+    const refund = await call('POST', `/mock/bookings/${id}/refund`, { quoteId });
+    assert.equal(refund.status, 200);
+    assert.deepEqual([refund.json.data.type, refund.json.data.status], ['REFUND', 'UNDER_REVIEW']);
+
+    const read = await call('GET', `/mock/bookings/${id}`);
+    assert.deepEqual(
+      read.json.data.afterSales.map((o: any) => [o.type, o.status]),
+      [['REFUND', 'UNDER_REVIEW']],
+    );
+    const again = await call('POST', `/mock/bookings/${id}/refund`);
+    assert.equal(again.json.error.code, 'NOT_TICKETED');
+  });
+
+  it('answers 501 for void and refund where the provider has no such API', async () => {
+    for (const path of ['void', 'refund-quote', 'refund']) {
+      const res = await call('POST', `/amadeus/bookings/ABC123/${path}`);
+      assert.equal(res.status, 501, path);
+      assert.equal(res.json.error.code, 'NOT_SUPPORTED');
+    }
+  });
+
   it('answers 501 for a provider without fare rules', async () => {
     const mock = new MockProvider();
     const noRules: BookingProvider = {

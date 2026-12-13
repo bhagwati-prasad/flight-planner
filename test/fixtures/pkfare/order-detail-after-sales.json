@@ -1,0 +1,268 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "curOrderNum": "917628263564844901",
+    "originOrder": {
+      "orderStatus": "ISSED",
+      "orderNum": "917628263564844901",
+      "refOrderNum": "9176282635648449",
+      "orderType": "O",
+      "createdTime": "2025-11-11 01:59:17",
+      "postingDate": "2025-11-11 10:00:31",
+      "pnr": "YOH9GW",
+      "airPnr": "1ZZJRC",
+      "platingCarrier": "FD",
+      "contactName": "penn_sub_buyer_user",
+      "contactMobile": "19520092403",
+      "contactEmail": "",
+      "passengers": [
+        {
+          "firstName": "PENG",
+          "lastName": "QIN",
+          "psgType": "ADT",
+          "nationality": "CN",
+          "sex": "M",
+          "birthday": "1997-10-13",
+          "cardType": "P",
+          "cardNum": "G11111111",
+          "cardExpiredDate": "2020-02-02",
+          "ticketNum": "3323232DSD",
+          "passengerIndex": 1,
+          "seats": [
+            {
+              "airline": "FD",
+              "flightNum": "505",
+              "seatNum": ""
+            }
+          ]
+        }
+      ],
+      "solutions": [
+        {
+          "currency": "CNY",
+          "adtFare": 60,
+          "adtTax": 456,
+          "tktFee": 0,
+          "merchantFee": 0,
+          "distCost": 0,
+          "coupon": 0,
+          "buyerAmount": 516,
+          "baggages": {
+            "1": {
+              "carryOn": "0PC",
+              "baggage": "0PC"
+            }
+          },
+          "baggageMap": {
+            "ADT": [
+              {
+                "segmentIndexList": [
+                  1
+                ],
+                "baggageAmount": "0PC",
+                "carryOnAmount": "0PC"
+              }
+            ]
+          }
+        }
+      ],
+      "payGate": "Prepay",
+      "paySerialNum": "PREPAY_20251111095930_917628263564844901_4797",
+      "journeys": [
+        {
+          "journeyTime": 185,
+          "transferCount": 0,
+          "segments": [
+            {
+              "airline": "FD",
+              "flightNum": "505",
+              "equipment": "320",
+              "cabinClass": "ECONOMY",
+              "bookingCode": "K",
+              "departure": "HKG",
+              "arrival": "BKK",
+              "departureTerminal": "",
+              "arrivalTerminal": "",
+              "departureDate": "2025-11-27",
+              "arrivalDate": "2025-11-27",
+              "departureTime": "20:10",
+              "arrivalTime": "22:15",
+              "flightTime": 185,
+              "codeShare": "N",
+              "fareBasis": "YOW"
+            }
+          ],
+          "departureTime": "20:10",
+          "arrivalTime": "22:15",
+          "departureDate": "2025-11-27",
+          "arrivalDate": "2025-11-27"
+        }
+      ],
+      "lastTktTime": "2025-11-11 11:59:00",
+      "paidTime": "2025-11-11 01:59:30",
+      "ancillaryItems": [
+        {
+          "itemNumber": "917628263564844902",
+          "itemStatus": "ISSED",
+          "createdTime": "2025-11-11 09:59:17",
+          "saleStage": 0,
+          "ancillaryType": 1,
+          "ancillaryInfo": [
+            {
+              "baggage": {
+                "lastName": "QIN",
+                "firstName": "PENG",
+                "psgType": "ADT",
+                "ancillaryType": 1,
+                "payBaggageType": 1,
+                "baggagePiece": -1,
+                "baggageWeight": "20KG",
+                "baggageCurrency": "CNY",
+                "baggagePrice": 30,
+                "segments": [
+                  {
+                    "airline": "FD",
+                    "departure": "HKG",
+                    "departureDate": "2025-11-27",
+                    "departureTime": "20:10",
+                    "arrival": "BKK",
+                    "arrivalDate": "2025-11-27",
+                    "arrivalTime": "22:15",
+                    "flightNum": "505",
+                    "bookingCode": "K",
+                    "cabinClassType": 3
+                  }
+                ]
+              }
+            },
+            {
+              "baggage": {
+                "lastName": "QIN",
+                "firstName": "PENG",
+                "psgType": "ADT",
+                "ancillaryType": 1,
+                "payBaggageType": 2,
+                "baggagePiece": -1,
+                "baggageWeight": "10KG",
+                "baggageCurrency": "CNY",
+                "baggagePrice": 60,
+                "segments": [
+                  {
+                    "airline": "FD",
+                    "departure": "HKG",
+                    "departureDate": "2025-11-27",
+                    "departureTime": "20:10",
+                    "arrival": "BKK",
+                    "arrivalDate": "2025-11-27",
+                    "arrivalTime": "22:15",
+                    "flightNum": "505",
+                    "bookingCode": "K",
+                    "cabinClassType": 3
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "pnrList": [
+        {
+          "segmentNo": 1,
+          "departure": "HKG",
+          "arrival": "BKK",
+          "flightNum": "505",
+          "pnr": "YOH9GW",
+          "airPnr": "1ZZJRC",
+          "cabinClass": "ECONOMY",
+          "bookingCode": "K",
+          "ticketNums": [
+            {
+              "ticketNum": "3323232DSD",
+              "passengerIndex": 1
+            }
+          ]
+        }
+      ],
+      "permitVoid": 0,
+      "checkInInfos": []
+    },
+    "changeOrderList": [
+      {
+        "orderStatus": "CHGD",
+        "orderNum": "917628263564844903",
+        "parentOrderNum": "917628263564844901",
+        "refOrderNum": "9176282635648449",
+        "orderType": "C",
+        "createdTime": "2025-11-11 02:13:33",
+        "postingDate": "2025-11-11 10:16:02",
+        "pnr": "YOH9GW",
+        "airPnr": "1ZZJRC",
+        "platingCarrier": "FD",
+        "passengers": [
+          {
+            "firstName": "PENG",
+            "lastName": "QIN",
+            "psgType": "ADT",
+            "nationality": "CN",
+            "sex": "M",
+            "birthday": "1997-10-13",
+            "cardType": "P",
+            "cardNum": "G11111111",
+            "cardExpiredDate": "2020-02-02"
+          }
+        ],
+        "solutions": [
+          {
+            "currency": "CNY",
+            "adtChgFee": 5,
+            "adtChgAddFee": 0,
+            "chgServFee": 22,
+            "chgMerFee": 0,
+            "chgBuyerAmount": 27
+          }
+        ],
+        "permitVoid": 0
+      }
+    ],
+    "refundOrderList": [
+      {
+        "orderStatus": "REFD_PRC",
+        "orderNum": "917628263564844904",
+        "parentOrderNum": "917628263564844903",
+        "refOrderNum": "9176282635648449",
+        "orderType": "R",
+        "createdTime": "2025-11-11 03:42:06",
+        "pnr": "YOH9GW",
+        "airPnr": "1ZZJRC",
+        "platingCarrier": "FD",
+        "passengers": [
+          {
+            "firstName": "PENG",
+            "lastName": "QIN",
+            "psgType": "ADT",
+            "nationality": "CN",
+            "sex": "M",
+            "birthday": "1997-10-13",
+            "cardType": "P",
+            "cardNum": "G11111111",
+            "cardExpiredDate": "2020-02-02"
+          }
+        ],
+        "solutions": [
+          {
+            "currency": "CNY",
+            "adtRfdFee": 20,
+            "adtUsedFee": 1,
+            "rfdServFee": 23.18,
+            "rfdReimTktFee": 0,
+            "rfdReimMerFee": 0,
+            "rfdReimDistCost": 0,
+            "rfdReimCoupon": 0,
+            "rfdReimAmount": 471.82
+          }
+        ]
+      }
+    ]
+  }
+}

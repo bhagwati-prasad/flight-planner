@@ -1,0 +1,63 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "orderNum": "916783298501993902",
+    "parentOrderNum": "916783298501993901",
+    "refOrderNum": "9167832985019939",
+    "createTime": "2023-03-10 10:04:02",
+    "passengerPriceList": [
+      {
+        "segmentList": [
+          {
+            "segmentNo": 2,
+            "departure": "YVR",
+            "arrival": "MEX",
+            "flightNum": "AC996",
+            "cabinClass": "ECONOMY",
+            "bookingCode": "P"
+          }
+        ],
+        "lastName": "YANG",
+        "firstName": "TIFFANYBVC",
+        "cardType": "P",
+        "cardNum": "E07700466",
+        "sex": "F",
+        "birthday": "1990-08-23"
+      }
+    ],
+    "refundType": "0",
+    "refundReason": "0",
+    "orderStatus": "Under review",
+    "pnr": "NGLVYT",
+    "platingCarrier": "AC",
+    "journeys": [
+      {
+        "journeyTime": 815,
+        "segments": [
+          {
+            "airline": "AC",
+            "flightNum": "996",
+            "equipment": "7M8",
+            "cabinClass": "ECONOMY",
+            "bookingCode": "P",
+            "departure": "YVR",
+            "arrival": "MEX",
+            "departureTerminal": "",
+            "arrivalTerminal": "",
+            "departureDate": "2023-02-17",
+            "arrivalDate": "2023-02-17",
+            "departureTime": "16:30",
+            "arrivalTime": "23:50",
+            "flightTime": 440,
+            "codeShare": "N"
+          }
+        ],
+        "departureTime": "10:15",
+        "arrivalTime": "23:50",
+        "departureDate": "2023-02-17",
+        "arrivalDate": "2023-02-17"
+      }
+    ]
+  }
+}

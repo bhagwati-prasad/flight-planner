@@ -7,11 +7,16 @@
 //   cancel       -> CancelOrder
 //   getFareRules -> miniRuleMap from PrecisePricing, plus Penalty V4 text
 //   getAncillaries -> AncillaryPricing V7 (bags and seats); chosen ones go into PreciseBooking
+//   voidTicket   -> OrderDetail, then VoidRequest (voiding/v2)
+//   quoteRefund  -> OrderDetail, then RefundPricing (or CheckRefundPricing with a quote id)
+//   refund       -> OrderDetail, then RefundRequest
 // API docs: docs/pkfare/API Docs/API Reference/Air ticket booking APIs/
 
 import { ProviderError } from '../../booking/errors.ts';
 import { numberPassengers, type NumberedPassenger } from '../../booking/passengers.ts';
 import type {
+  AfterSalesOrder,
+  AfterSalesResult,
   AncillaryOption,
   BookedAncillary,
   BookRequest,
@@ -28,6 +33,7 @@ import type {
   PenaltyRule,
   Price,
   PricedOffer,
+  RefundQuote,
   SearchRequest,
   Segment,
 } from '../../booking/types.ts';
@@ -217,16 +223,70 @@ interface PkOrderSegment {
   flightTime?: number;
 }
 
+interface PkOrderPassenger {
+  passengerIndex?: number;
+  firstName: string;
+  lastName: string;
+  psgType: PassengerType;
+  birthday?: string;
+  sex?: string;
+  cardType?: string;
+  cardNum?: string;
+  ticketNum?: string | null;
+}
+
+/** Ticket numbers per segment, as OrderDetail lists them. */
+interface PkPnrSegment {
+  segmentNo?: number;
+  departure: string;
+  arrival: string;
+  flightNum: string;
+  cabinClass?: string;
+  bookingCode?: string;
+  pnr?: string;
+  airPnr?: string;
+  ticketNums?: Array<{ passengerIndex?: number; ticketNum?: string }>;
+}
+
 interface PkOrder {
   orderNum: string;
   orderStatus?: string;
   pnr?: string;
   airPnr?: string;
   lastTktTime?: string;
-  passengers?: Array<{ firstName: string; lastName: string; psgType: PassengerType; ticketNum?: string | null }>;
+  passengers?: PkOrderPassenger[];
   journeys?: Array<{ journeyTime?: number; segments: PkOrderSegment[] }>;
   solutions?: PkSolution[];
   ancillaryItems?: PkAncillaryOrderItem[];
+  pnrList?: PkPnrSegment[];
+}
+
+/** A change, refund or void order in OrderDetail's lists. */
+interface PkAfterSalesOrder {
+  orderNum: string;
+  orderStatus?: string;
+  createdTime?: string;
+}
+
+type PkOrderDetail = { originOrder?: PkOrder } & Partial<PkOrder> & {
+  changeOrderList?: PkAfterSalesOrder[];
+  refundOrderList?: PkAfterSalesOrder[];
+  voidOrderList?: PkAfterSalesOrder[];
+};
+
+/** RefundPricing, CheckRefundPricing and RefundRequest answers (the fields this app reads). */
+interface PkRefundData {
+  orderNum?: string;
+  orderStatus?: string;
+  refundPriceId?: string;
+  refundPricingStatus?: string | number;
+  needUploadFileId?: number;
+  /** The examples spell it lastConfirmTime, the schema lastComfirmTime. */
+  lastConfirmTime?: string;
+  lastComfirmTime?: string;
+  passengerPriceList?: Array<{
+    solutions?: Array<{ currency: string; refundAmount?: number; nonRefundableAmount?: number; formOfPayment?: string }>;
+  }>;
 }
 
 // ---------- mapping helpers ----------
@@ -608,6 +668,61 @@ function bookedSeat(seat: PkSeat, passenger: string, trip: Segment[], status?: s
   };
 }
 
+const AFTER_SALES_LISTS = { changeOrderList: 'CHANGE', refundOrderList: 'REFUND', voidOrderList: 'VOID' } as const;
+
+function afterSalesOf(data: PkOrderDetail): AfterSalesOrder[] {
+  return (Object.entries(AFTER_SALES_LISTS) as Array<[keyof typeof AFTER_SALES_LISTS, AfterSalesOrder['type']]>).flatMap(([list, type]) =>
+    (data[list] ?? []).map((o) => ({ type, id: o.orderNum, status: o.orderStatus, createdTime: o.createdTime })),
+  );
+}
+
+/**
+ * The pnrList that RefundPricing and RefundRequest expect: every ticketed segment with
+ * every passenger's ticket, for a refund of the whole order.
+ */
+function refundPnrList(order: PkOrder, segmentNoAs: 'number' | 'string') {
+  const segments = order.pnrList ?? [];
+  if (!segments.length) {
+    throw new ProviderError('pkfare', 'NO_TICKETS', `Order ${order.orderNum} has no ticketed segments; only ticketed orders can be refunded`);
+  }
+  const passengers = new Map((order.passengers ?? []).map((p, i) => [p.passengerIndex ?? i + 1, p]));
+  return segments.map((s, i) => ({
+    segmentNo: segmentNoAs === 'string' ? String(s.segmentNo ?? i + 1) : (s.segmentNo ?? i + 1),
+    departure: s.departure,
+    arrival: s.arrival,
+    flightNum: s.flightNum,
+    cabinClass: s.cabinClass,
+    bookingCode: s.bookingCode,
+    pnr: s.pnr,
+    airPnr: s.airPnr,
+    ticketNums: (s.ticketNums ?? []).map((t) => {
+      const p = passengers.get(t.passengerIndex ?? 0);
+      return {
+        ticketNum: t.ticketNum,
+        lastName: p?.lastName,
+        firstName: p?.firstName,
+        ...(p?.cardNum ? { cardType: p.cardType, cardNum: p.cardNum } : {}),
+        birthday: p?.birthday,
+        sex: p?.sex,
+      };
+    }),
+  }));
+}
+
+/** Adds up refund amounts over passengers. Quotes still being priced have none. */
+function refundAmounts(data: PkRefundData | undefined) {
+  const solutions = (data?.passengerPriceList ?? []).flatMap((p) => p.solutions ?? []);
+  if (!solutions.length) return {};
+  const currency = solutions[0].currency;
+  const total = (key: 'refundAmount' | 'nonRefundableAmount') =>
+    solutions.some((s) => typeof s[key] === 'number')
+      ? { amount: round2(solutions.reduce((sum, s) => sum + num(s[key]), 0)), currency }
+      : undefined;
+  return { refundAmount: total('refundAmount'), nonRefundable: total('nonRefundableAmount'), refundMethod: solutions[0].formOfPayment };
+}
+
+const REFUND_PRICING_STATUS: Record<string, string> = { '1': 'Pricing', '2': 'Priced', '3': 'Cancelled' };
+
 function orderToBooking(order: PkOrder, raw: unknown): Booking {
   const passengers = (order.passengers ?? []).map((p) => ({
     type: p.psgType,
@@ -851,12 +966,84 @@ export class PkfareProvider implements BookingProvider {
   }
 
   async getBooking(orderNum: string): Promise<Booking> {
-    const data = await this.#client.post<{ originOrder?: PkOrder } & Partial<PkOrder>>('/json/orderDetail/V14', {
-      data: { orderNum, includeFields: 'passengers,journeys,solutions,ancillary' },
-    });
+    const { data, order } = await this.#orderDetail(orderNum);
+    const booking = orderToBooking(order, data);
+    const afterSales = afterSalesOf(data);
+    return afterSales.length ? { ...booking, afterSales } : booking;
+  }
+
+  /** OrderDetail with the original order and its change, refund and void orders. */
+  async #orderDetail(orderNum: string): Promise<{ data: PkOrderDetail; order: PkOrder }> {
+    const data =
+      (await this.#client.post<PkOrderDetail>('/json/orderDetail/V14', {
+        data: { orderNum, includeFields: 'passengers,journeys,solutions,ancillary', includeOrderTypes: ['O', 'C', 'R', 'V'] },
+      })) ?? {};
     // V12+ wraps the order in originOrder; older examples in the docs return it directly in data.
-    const order = data?.originOrder ?? data ?? {};
-    return orderToBooking({ ...order, orderNum: order.orderNum ?? orderNum }, data);
+    const order = data.originOrder ?? data;
+    return { data, order: { ...order, orderNum: order.orderNum ?? orderNum } };
+  }
+
+  async voidTicket(orderNum: string): Promise<AfterSalesResult> {
+    const { order } = await this.#orderDetail(orderNum);
+    const passengers = (order.passengers ?? []).map((p) => ({ lastName: p.lastName, firstName: p.firstName, birthday: p.birthday, sex: p.sex }));
+    // The VoidRequest schema and its example disagree. This follows the example
+    // (voidRequest.passengers with names), which matches the API description.
+    const data = await this.#client.post<{ orderNum?: string; voidOrderNum?: string }>(
+      '/json/voiding/v2',
+      { voidRequest: { orderNum, passengers } },
+      'authentication',
+    );
+    return { provider: this.name, bookingId: orderNum, type: 'VOID', orderId: data?.voidOrderNum, raw: data };
+  }
+
+  async quoteRefund(orderNum: string, quoteId?: string): Promise<RefundQuote> {
+    let data: PkRefundData;
+    if (quoteId) {
+      data = await this.#client.post<PkRefundData>('/json/refundPricing/check', { data: { refundPricingId: quoteId } });
+    } else {
+      const { order } = await this.#orderDetail(orderNum);
+      data = await this.#client.post<PkRefundData>('/json/refundPricing/generate', {
+        // A voluntary refund (type 0) for a personal reason (0), for everyone on the order.
+        data: { allPaxOfOrder: 1, orderNum, refundType: 0, refundReason: '0', pnrList: refundPnrList(order, 'number') },
+      });
+    }
+    // The schema says 1/2/3; the examples say "refund pricing" / "refund_priced".
+    const status = String(data?.refundPricingStatus ?? '');
+    return {
+      provider: this.name,
+      bookingId: orderNum,
+      quoteId: data?.refundPriceId ?? quoteId,
+      ready: status === '2' || /priced/i.test(status),
+      status: REFUND_PRICING_STATUS[status] ?? status,
+      ...refundAmounts(data),
+      documentsRequired: Number(data?.needUploadFileId) === 1,
+      confirmBy: data?.lastConfirmTime ?? data?.lastComfirmTime,
+      raw: data,
+    };
+  }
+
+  async refund(orderNum: string, quoteId?: string): Promise<AfterSalesResult> {
+    // PKFare cancels the PNR as soon as the refund request is accepted.
+    const { order } = await this.#orderDetail(orderNum);
+    const data = await this.#client.post<PkRefundData>('/json/refund-api/refundRequest', {
+      data: {
+        allPaxOfOrder: 1,
+        ...(quoteId ? { refundPricingId: quoteId } : {}),
+        orderNum,
+        refundType: 0,
+        refundReason: 0,
+        pnrList: refundPnrList(order, 'string'),
+      },
+    });
+    return {
+      provider: this.name,
+      bookingId: orderNum,
+      type: 'REFUND',
+      orderId: data?.orderNum,
+      status: data?.orderStatus,
+      refundAmount: refundAmounts(data).refundAmount,
+      raw: data,
+    };
   }
 
   async cancel(orderNum: string): Promise<CancelResult> {

@@ -11,6 +11,9 @@ const state = {
   extras: null,
   /** The booking on screen. */
   booking: null,
+  /** The last refund quote, and the last void or refund request, for the booking on screen. */
+  refundQuote: null,
+  afterSalesResult: null,
 };
 
 // ---------- small helpers ----------
@@ -103,7 +106,7 @@ function showError(error) {
   );
 }
 
-function showCalls(title, calls) {
+function showCalls(title, calls, append = false) {
   const list = calls.map((call) =>
     h(
       'div',
@@ -121,11 +124,14 @@ function showCalls(title, calls) {
       jsonDetails('Response body', call.responseBody),
     ),
   );
-  $('#calls').replaceChildren(h('h3', {}, title), ...(list.length ? list : [h('p', { class: 'muted' }, 'No provider calls.')]));
+  const section = [h('h3', {}, title), ...(list.length ? list : [h('p', { class: 'muted' }, 'No provider calls.')])];
+  if (append) $('#calls').append(...section);
+  else $('#calls').replaceChildren(...section);
 }
 
-async function api(method, path, body) {
-  showError(null);
+/** Calls the app's API. With appendCalls, the provider calls are added to the panel instead of replacing it. */
+async function api(method, path, body, { appendCalls = false } = {}) {
+  if (!appendCalls) showError(null);
   const buttons = [...document.querySelectorAll('button')];
   buttons.forEach((b) => (b.disabled = true));
   try {
@@ -135,7 +141,7 @@ async function api(method, path, body) {
       body: body ? JSON.stringify(body) : undefined,
     });
     const payload = await res.json().catch(() => ({ error: { code: `HTTP_${res.status}`, message: 'The server did not return JSON' } }));
-    showCalls(`${method} ${path}`, payload.calls ?? []);
+    showCalls(`${method} ${path}`, payload.calls ?? [], appendCalls);
     if (payload.error) {
       showError(payload.error);
       throw new ApiError(payload.error.message);
@@ -403,9 +409,73 @@ async function loadExtras() {
   }
 }
 
+function renderAfterSales(booking) {
+  const parts = [];
+  const result = state.afterSalesResult;
+  if (result?.bookingId === booking.id) {
+    parts.push(
+      h(
+        'div',
+        { class: 'notice' },
+        `${result.type === 'VOID' ? 'Void' : 'Refund'} requested`,
+        result.orderId ? ` · order ${result.orderId}` : '',
+        result.status ? ` · ${result.status}` : '',
+        result.refundAmount ? ` · refund ${formatAmount(result.refundAmount)}` : '',
+        '. Refresh to follow its progress.',
+      ),
+    );
+  }
+  const quote = state.refundQuote;
+  if (quote?.bookingId === booking.id) {
+    const facts = [
+      ['Quote', `${quote.quoteId ?? '-'} (${quote.status || (quote.ready ? 'ready' : 'pending')})`],
+      ['Refund', formatAmount(quote.refundAmount)],
+      ['Not refundable', formatAmount(quote.nonRefundable)],
+      ['Paid back as', quote.refundMethod],
+      ['Documents needed', quote.documentsRequired ? 'Yes: this app cannot upload them yet' : 'No'],
+      ['Request by', quote.confirmBy],
+    ].filter(([, value]) => value);
+    parts.push(
+      h(
+        'div',
+        { class: 'rules' },
+        h('h3', {}, 'Refund quote'),
+        quote.ready ? null : h('p', { class: 'muted' }, 'The provider is still working out the amount. PKFare suggests checking again every 10 minutes.'),
+        h('dl', { class: 'facts' }, facts.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
+        h(
+          'div',
+          { class: 'actions' },
+          quote.ready ? null : h('button', { type: 'button', class: 'secondary', onclick: () => quoteRefund(quote.quoteId) }, 'Check again'),
+          quote.ready ? h('button', { type: 'button', class: 'danger', onclick: () => requestRefund(quote.quoteId) }, 'Request refund at this quote') : null,
+        ),
+        jsonDetails('Raw quote', quote.raw),
+      ),
+    );
+  }
+  if (booking.afterSales?.length) {
+    parts.push(
+      h(
+        'table',
+        {},
+        h('thead', {}, h('tr', {}, ['After-sales order', 'Type', 'Status', 'Created'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, booking.afterSales.map((o) => h('tr', {}, h('td', {}, o.id), h('td', {}, o.type), h('td', {}, o.status ?? ''), h('td', {}, o.createdTime ?? '')))),
+      ),
+    );
+  }
+  return parts;
+}
+
 function renderBooking(booking) {
+  if (state.booking?.id !== booking.id) {
+    state.refundQuote = null;
+    state.afterSalesResult = null;
+  }
   state.booking = booking;
-  const isCancelled = booking.status === 'cancelled';
+  // Each action only where it makes sense: pay for a held booking, cancel an unpaid one,
+  // void or refund a ticketed one.
+  const isHeld = booking.status === 'booked';
+  const isUnpaid = isHeld || booking.status === 'pending';
+  const isTicketed = booking.status === 'ticketed';
   const facts = [
     ['Booking id', booking.id],
     ['Status', h('span', {}, h('span', { class: `badge ${booking.status}` }, booking.status), booking.providerStatus ? h('span', { class: 'muted' }, ` (${booking.providerStatus})`) : null)],
@@ -415,7 +485,7 @@ function renderBooking(booking) {
     ['Ticket by', booking.ticketingDeadline],
   ].filter(([, value]) => value);
 
-  $('#booking').replaceChildren(
+  const parts = [
     h('dl', { class: 'facts' }, facts.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
     booking.passengers?.length
       ? h(
@@ -444,11 +514,17 @@ function renderBooking(booking) {
       'div',
       { class: 'actions' },
       h('button', { type: 'button', class: 'secondary', onclick: () => loadBooking(booking.id) }, 'Refresh'),
-      h('button', { type: 'button', onclick: issueTicket, disabled: isCancelled || booking.status === 'ticketed' }, 'Issue ticket'),
-      h('button', { type: 'button', class: 'danger', onclick: cancelBooking, disabled: isCancelled }, 'Cancel booking'),
+      h('button', { type: 'button', onclick: issueTicket, disabled: !isHeld }, 'Issue ticket'),
+      h('button', { type: 'button', class: 'danger', onclick: cancelBooking, disabled: !isUnpaid }, 'Cancel booking'),
+      h('button', { type: 'button', class: 'danger', onclick: voidTickets, disabled: !isTicketed }, 'Void tickets'),
+      h('button', { type: 'button', class: 'secondary', onclick: () => quoteRefund(), disabled: !isTicketed }, 'Refund quote'),
+      h('button', { type: 'button', class: 'danger', onclick: () => requestRefund(), disabled: !isTicketed }, 'Request refund'),
     ),
+    ...renderAfterSales(booking),
     jsonDetails('Raw booking', booking.raw),
-  );
+  ];
+  // Parts left out are null: drop them rather than print them.
+  $('#booking').replaceChildren(...parts.filter(Boolean));
 }
 
 // ---------- actions ----------
@@ -557,6 +633,50 @@ async function issueTicket() {
   if (!confirm(`Issue tickets for booking ${state.booking.id} on ${state.provider}? This pays for the booking.`)) return;
   try {
     renderBooking(await api('POST', providerPath(`/bookings/${encodeURIComponent(state.booking.id)}/ticket`)));
+  } catch {
+    // error already shown
+  }
+}
+
+/** Shows the result of a void or refund, then reads the booking again to show its after-sales orders. */
+async function afterSalesDone(result) {
+  state.afterSalesResult = result;
+  state.refundQuote = null; // used up, or no longer valid after a void
+  try {
+    renderBooking(await api('GET', providerPath(`/bookings/${encodeURIComponent(result.bookingId)}`), undefined, { appendCalls: true }));
+  } catch {
+    renderBooking(state.booking);
+  }
+}
+
+async function voidTickets() {
+  const id = state.booking.id;
+  if (!confirm(`Void all tickets of booking ${id} on ${state.provider}? Airlines usually allow this only on the day the tickets were issued.`)) return;
+  try {
+    await afterSalesDone(await api('POST', providerPath(`/bookings/${encodeURIComponent(id)}/void`)));
+  } catch {
+    // error already shown
+  }
+}
+
+async function quoteRefund(quoteId) {
+  const id = state.booking.id;
+  try {
+    state.refundQuote = await api('POST', providerPath(`/bookings/${encodeURIComponent(id)}/refund-quote`), quoteId ? { quoteId } : {});
+    renderBooking(state.booking);
+  } catch {
+    // error already shown
+  }
+}
+
+async function requestRefund(quoteId) {
+  const id = state.booking.id;
+  const warning =
+    `Request a refund for booking ${id} on ${state.provider}${quoteId ? ` at quote ${quoteId}` : ' without a quote'}?\n\n` +
+    'The PNR is cancelled straight away, and the tickets cannot be used again even if the refund is refused.';
+  if (!confirm(warning)) return;
+  try {
+    await afterSalesDone(await api('POST', providerPath(`/bookings/${encodeURIComponent(id)}/refund`), quoteId ? { quoteId } : {}));
   } catch {
     // error already shown
   }

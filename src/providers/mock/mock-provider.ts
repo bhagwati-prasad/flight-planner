@@ -1,10 +1,12 @@
 // A pretend provider with made-up data, so the whole flow works without credentials.
 // It behaves like a real one: pricing the third offer changes its price, tickets are
-// only issued for held bookings, and ticketed bookings cannot be cancelled.
+// only issued for held bookings, ticketed bookings cannot be cancelled (void or refund
+// them instead), and a refund quote is "still pricing" the first time it is asked for.
 
 import { randomInt } from 'node:crypto';
 import { ProviderError } from '../../booking/errors.ts';
 import type {
+  AfterSalesResult,
   AncillaryOption,
   BookRequest,
   Booking,
@@ -15,6 +17,7 @@ import type {
   Offer,
   PenaltyRule,
   PricedOffer,
+  RefundQuote,
   SearchRequest,
 } from '../../booking/types.ts';
 import { callLog } from '../../http.ts';
@@ -33,6 +36,11 @@ function addMinutes(local: string, minutes: number): string {
   const date = new Date(`${local}:00Z`);
   date.setUTCMinutes(date.getUTCMinutes() + minutes);
   return date.toISOString().slice(0, 16);
+}
+
+/** "YYYY-MM-DD HH:mm" in UTC, `hoursFromNow` ahead. */
+function utcTime(hoursFromNow = 0): string {
+  return new Date(Date.now() + hoursFromNow * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
 }
 
 function randomLetters(length: number): string {
@@ -59,6 +67,8 @@ function record(operation: string, request: unknown, response: unknown) {
 export class MockProvider implements BookingProvider {
   readonly name = 'mock';
   readonly #bookings = new Map<string, Booking>();
+  /** Refund quote id -> booking id. */
+  readonly #quotes = new Map<string, string>();
 
   async search(request: SearchRequest): Promise<Offer[]> {
     const { adults, children, infants } = request.passengers;
@@ -215,7 +225,7 @@ export class MockProvider implements BookingProvider {
   }
 
   async book({ offer, passengers, contact }: BookRequest): Promise<Booking> {
-    const deadline = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    const deadline = utcTime(24);
     const booking: Booking = {
       provider: this.name,
       id: `MOCK${randomDigits(8)}`,
@@ -273,6 +283,91 @@ export class MockProvider implements BookingProvider {
     booking.providerStatus = 'CANCELLED';
     record('cancel', { bookingId }, { status: booking.providerStatus });
     return { provider: this.name, id: bookingId, status: 'cancelled', raw: { status: booking.providerStatus } };
+  }
+
+  async voidTicket(bookingId: string): Promise<AfterSalesResult> {
+    const booking = this.#findTicketed(bookingId, 'voided');
+    const orderId = `VOID${randomDigits(8)}`;
+    booking.status = 'cancelled';
+    booking.providerStatus = 'VOIDED';
+    booking.afterSales = [...(booking.afterSales ?? []), { type: 'VOID', id: orderId, status: 'VOIDED', createdTime: utcTime() }];
+    const result: AfterSalesResult = {
+      provider: this.name,
+      bookingId,
+      type: 'VOID',
+      orderId,
+      status: 'VOIDED',
+      refundAmount: booking.price && { amount: booking.price.total, currency: booking.price.currency },
+      raw: { orderId },
+    };
+    record('void', { bookingId }, { orderId, status: 'VOIDED' });
+    return result;
+  }
+
+  async quoteRefund(bookingId: string, quoteId?: string): Promise<RefundQuote> {
+    const booking = this.#findTicketed(bookingId, 'refunded');
+    // Like PKFare, the first answer is "still pricing"; asking again with the quote id gives the amount.
+    if (!quoteId) {
+      const id = `RQ${randomDigits(8)}`;
+      this.#quotes.set(id, bookingId);
+      record('refund-quote', { bookingId }, { quoteId: id, status: 'PRICING' });
+      return { provider: this.name, bookingId, quoteId: id, ready: false, status: 'PRICING', documentsRequired: false, raw: { quoteId: id } };
+    }
+    this.#checkQuote(quoteId, bookingId);
+    const currency = booking.price?.currency ?? 'USD';
+    const total = booking.price?.total ?? 0;
+    const penalty = Math.min(total, 100);
+    const quote: RefundQuote = {
+      provider: this.name,
+      bookingId,
+      quoteId,
+      ready: true,
+      status: 'PRICED',
+      refundAmount: { amount: round2(total - penalty), currency },
+      nonRefundable: { amount: penalty, currency },
+      refundMethod: 'Original form of payment',
+      documentsRequired: false,
+      confirmBy: utcTime(2),
+      raw: { quoteId },
+    };
+    record('refund-quote', { bookingId, quoteId }, { status: 'PRICED', refund: quote.refundAmount });
+    return quote;
+  }
+
+  async refund(bookingId: string, quoteId?: string): Promise<AfterSalesResult> {
+    const booking = this.#findTicketed(bookingId, 'refunded');
+    if (quoteId) this.#checkQuote(quoteId, bookingId);
+    const orderId = `REFUND${randomDigits(8)}`;
+    // As with real providers, the booking cannot be used once a refund is requested.
+    booking.status = 'other';
+    booking.providerStatus = 'REFUND_REQUESTED';
+    booking.afterSales = [...(booking.afterSales ?? []), { type: 'REFUND', id: orderId, status: 'UNDER_REVIEW', createdTime: utcTime() }];
+    const total = booking.price?.total ?? 0;
+    const result: AfterSalesResult = {
+      provider: this.name,
+      bookingId,
+      type: 'REFUND',
+      orderId,
+      status: 'UNDER_REVIEW',
+      refundAmount: { amount: round2(total - Math.min(total, 100)), currency: booking.price?.currency ?? 'USD' },
+      raw: { orderId, quoteId },
+    };
+    record('refund', { bookingId, quoteId }, { orderId, status: 'UNDER_REVIEW' });
+    return result;
+  }
+
+  #findTicketed(bookingId: string, action: string): Booking {
+    const booking = this.#find(bookingId);
+    if (booking.status !== 'ticketed') {
+      throw new ProviderError(this.name, 'NOT_TICKETED', `Booking ${bookingId} is ${booking.status}; only ticketed bookings can be ${action}`);
+    }
+    return booking;
+  }
+
+  #checkQuote(quoteId: string, bookingId: string) {
+    if (this.#quotes.get(quoteId) !== bookingId) {
+      throw new ProviderError(this.name, 'QUOTE_NOT_FOUND', `No refund quote ${quoteId} for booking ${bookingId}`);
+    }
   }
 
   #find(bookingId: string): Booking {

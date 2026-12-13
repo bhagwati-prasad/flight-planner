@@ -171,6 +171,16 @@ export interface BookedPassenger {
   ticketNumbers: string[];
 }
 
+/** A void, refund or change order linked to a booking. */
+export interface AfterSalesOrder {
+  type: 'VOID' | 'REFUND' | 'CHANGE';
+  /** The provider's id for this order. */
+  id: string;
+  /** The provider's status, e.g. "REFD_PRC". */
+  status?: string;
+  createdTime?: string;
+}
+
 export interface Booking {
   provider: string;
   /** The provider's booking reference: PKFare order number, Amadeus flight-order id. */
@@ -188,6 +198,8 @@ export interface Booking {
   ticketingDeadline?: string;
   /** Bags and seats in the booking, when the provider reports them. */
   ancillaries?: BookedAncillary[];
+  /** Voids, refunds and changes made after ticketing, with their progress. */
+  afterSales?: AfterSalesOrder[];
   raw: unknown;
 }
 
@@ -195,6 +207,39 @@ export interface CancelResult {
   provider: string;
   id: string;
   status: 'cancelled';
+  raw: unknown;
+}
+
+/** What a voluntary refund of the whole booking would pay back. */
+export interface RefundQuote {
+  provider: string;
+  bookingId: string;
+  /** Pass it to refund(), or back to quoteRefund() to check a quote that is not ready. */
+  quoteId?: string;
+  /** False while the provider is still working out the amount: ask again later with quoteId. */
+  ready: boolean;
+  status?: string;
+  refundAmount?: Money;
+  /** Penalties, non-refundable taxes and fees. */
+  nonRefundable?: Money;
+  /** How the money comes back, e.g. "Airline voucher". */
+  refundMethod?: string;
+  /** True when the provider needs documents (e.g. a passport copy) with the refund request. */
+  documentsRequired: boolean;
+  /** Last time to request the refund at this quote. */
+  confirmBy?: string;
+  raw: unknown;
+}
+
+/** A void or refund request the provider accepted. Its progress shows in getBooking's afterSales. */
+export interface AfterSalesResult {
+  provider: string;
+  bookingId: string;
+  type: 'VOID' | 'REFUND';
+  /** The provider's id for the void or refund order. */
+  orderId?: string;
+  status?: string;
+  refundAmount?: Money;
   raw: unknown;
 }
 
@@ -264,4 +309,13 @@ export interface BookingProvider {
 
   /** Bags and seats that can be added to a priced offer. Chosen ones go in BookRequest passengers[].ancillaries. */
   getAncillaries?(offer: PricedOffer): Promise<AncillaryOption[]>;
+
+  /** Void all tickets of the booking. Airlines usually allow this only on the day of ticketing. */
+  voidTicket?(bookingId: string): Promise<AfterSalesResult>;
+
+  /** Quote a voluntary refund of the whole booking. With quoteId, check an earlier quote that was not ready. */
+  quoteRefund?(bookingId: string, quoteId?: string): Promise<RefundQuote>;
+
+  /** Request a voluntary refund of the whole booking, at a quote if one is given. */
+  refund?(bookingId: string, quoteId?: string): Promise<AfterSalesResult>;
 }

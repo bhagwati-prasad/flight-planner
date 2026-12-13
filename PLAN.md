@@ -184,14 +184,26 @@ Acceptance criteria:
 - PKFare: AncillaryPricing must follow PrecisePricing within 30 minutes. The booking example names the key `ancillaryId` where pricing says `ancillaryKey`, so both are read.
 - Amadeus: a bag offered only to some travelers is refused for the others with a 400, before anything is sent. The spec has no example with bag options, so the tests build one from the documented schema.
 
-### FP-E9: Void and refund (Later)
+### FP-E9: Void and refund (Done for PKFare and the mock; not yet tested against the live provider)
 
 | Key | Story | Points | Status |
 | --- | --- | --- | --- |
-| FP-40 | Add optional `voidTicket(bookingId)` and `refund(bookingId)` to the interface. | 2 | Later |
-| FP-41 | PKFare: VoidRequest, plus CheckRefund, RefundPricing and RefundRequest. | 5 | Later |
-| FP-42 | Amadeus: not in the provided specs. The route returns 501 until a spec is supplied. | 1 | Later |
-| FP-43 | UI: Void and Refund buttons, shown when the provider supports them. | 1 | Later |
+| FP-40 | Add optional `voidTicket(bookingId)`, `quoteRefund(bookingId, quoteId?)` and `refund(bookingId, quoteId?)` to the interface, plus `Booking.afterSales` listing void, refund and change orders. REST: `POST /api/:provider/bookings/:id/void`, `/refund-quote` and `/refund`, 501 for providers without them. The mock has all three. | 3 | Done |
+| FP-41 | PKFare: VoidRequest, RefundPricing (and CheckRefundPricing for a quote that is not ready) and RefundRequest, all built from OrderDetail. OrderDetail now also asks for change, refund and void orders, so refreshing a booking shows their progress. | 5 | Done |
+| FP-42 | Amadeus: void and refund are not in the provided specs, so the routes answer 501. | 1 | Done |
+| FP-43 | UI: "Void tickets", "Refund quote" and "Request refund" on ticketed bookings, with clear warnings; the quote, its "Check again" button, and the after-sales orders are shown in the booking panel. | 2 | Done |
+| FP-45 | Partial voids and refunds (some passengers or segments), involuntary refunds, and supporting documents (UploadAttachmentFile). | 5 | Later |
+| FP-46 | Follow refunds to the end: CheckRefund, CheckReimbursed and voucher download (DownloadAttachmentFile). OrderDetail already shows refund order status. | 3 | Later |
+
+Acceptance criteria:
+- Void and refund cover the whole booking (every passenger and segment). Refunds are voluntary, for a personal reason.
+- A refund quote can be "not ready" (PKFare prices some refunds in the background). Asking again with its `quoteId` checks it; PKFare suggests every 10 minutes.
+- The page warns before a refund that the PNR is cancelled at once and the tickets cannot be used again, even if the refund is refused. PKFare's guide says so.
+- Buttons follow the status: issue tickets for a held booking, cancel an unpaid one, void or refund a ticketed one.
+- PKFare's docs disagree with themselves in places; the code follows the version noted here:
+  - VoidRequest: the schema has `VoidRequest.passenger` as a list of strings; the example and description have `voidRequest.passengers` with name, birthday and sex. The example is followed.
+  - RefundPricing status: the schema says `1`/`2`/`3`, the examples say "refund pricing"/"refund_priced". Both are read.
+  - `lastConfirmTime` (examples) and `lastComfirmTime` (schema) are both read.
 
 ---
 

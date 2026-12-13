@@ -8,7 +8,7 @@ import type { BookingProvider, Offer, PricedOffer, Price } from '../booking/type
 import { callLog, type ProviderCall } from '../http.ts';
 import type { ProviderEntry } from '../providers/index.ts';
 import { OfferStore } from './offer-store.ts';
-import { parseBookingDetails, parseOfferId, parseSearchRequest } from './validate.ts';
+import { parseBookingDetails, parseOfferId, parseQuoteId, parseSearchRequest } from './validate.ts';
 
 export function sendError(res: Response, err: unknown, calls: ProviderCall[] = []) {
   if (err instanceof AppError) {
@@ -132,6 +132,30 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
   router.post(
     '/:provider/bookings/:id/ticket',
     handle((provider, req) => provider.issueTicket(String(req.params.id))),
+  );
+
+  router.post(
+    '/:provider/bookings/:id/void',
+    handle((provider, req) => {
+      if (!provider.voidTicket) throw new NotSupportedError(provider.name, 'voiding tickets');
+      return provider.voidTicket(String(req.params.id));
+    }),
+  );
+
+  router.post(
+    '/:provider/bookings/:id/refund-quote',
+    handle((provider, req) => {
+      if (!provider.quoteRefund) throw new NotSupportedError(provider.name, 'refunds');
+      return provider.quoteRefund(String(req.params.id), parseQuoteId(req.body));
+    }),
+  );
+
+  router.post(
+    '/:provider/bookings/:id/refund',
+    handle((provider, req) => {
+      if (!provider.refund) throw new NotSupportedError(provider.name, 'refunds');
+      return provider.refund(String(req.params.id), parseQuoteId(req.body));
+    }),
   );
 
   router.delete(

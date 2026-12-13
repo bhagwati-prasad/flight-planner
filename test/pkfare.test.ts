@@ -304,7 +304,11 @@ describe('PKFare booking flow', () => {
     const { provider, requests } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail.json') })]]);
     const booking = await provider.getBooking('917863582953977101');
 
-    assert.deepEqual(requests[0].body.data, { orderNum: '917863582953977101', includeFields: 'passengers,journeys,solutions,ancillary' });
+    assert.deepEqual(requests[0].body.data, {
+      orderNum: '917863582953977101',
+      includeFields: 'passengers,journeys,solutions,ancillary',
+      includeOrderTypes: ['O', 'C', 'R', 'V'],
+    });
     assert.equal(booking.id, '917863582953977101');
     assert.equal(booking.status, 'ticketing');
     assert.equal(booking.providerStatus, 'ISS_PRC');
@@ -559,5 +563,113 @@ describe('PKFare bags and seats', () => {
       { passenger: 'SHASHA XIA', type: 'BAG', description: 'Checked bag 10KG, 1 piece', segments: [1], price: { amount: 20, currency: 'CNY' }, status: 'ISSED' },
       { passenger: 'SHASHA XIA', type: 'SEAT', description: 'Seat 5A (window)', segments: [1], price: { amount: 81, currency: 'CNY' }, status: 'ISSED' },
     ]);
+  });
+});
+
+describe('PKFare void and refund', () => {
+  // OrderDetail (older flat shape) for an issued order: 3 passengers, 2 ticketed segments.
+  const detail = ['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-infant.json') })] as const;
+
+  it('lists change, refund and void orders with the booking', async () => {
+    const { provider } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-after-sales.json') })]]);
+    const booking = await provider.getBooking('917628263564844901');
+    assert.equal(booking.status, 'ticketed');
+    assert.deepEqual(booking.afterSales, [
+      { type: 'CHANGE', id: '917628263564844903', status: 'CHGD', createdTime: '2025-11-11 02:13:33' },
+      { type: 'REFUND', id: '917628263564844904', status: 'REFD_PRC', createdTime: '2025-11-11 03:42:06' },
+    ]);
+  });
+
+  it('voids every passenger of the order', async () => {
+    const { provider, requests } = providerWith([[...detail], ['/json/voiding/v2', () => ({ body: fixture('pkfare/void.json') })]]);
+    const result = await provider.voidTicket('916711515478196501');
+    const sent = requests.find((r) => r.path === '/json/voiding/v2')!.body;
+    assert.ok(sent.authentication);
+    assert.deepEqual(sent.voidRequest, {
+      orderNum: '916711515478196501',
+      passengers: [
+        { lastName: 'PACHECO', firstName: 'SHEENA', birthday: '1993-01-14', sex: 'M' },
+        { lastName: 'CLAY', firstName: 'APRIL', birthday: '2015-03-27', sex: 'M' },
+        { lastName: 'CLAY', firstName: 'APRIL', birthday: '2022-11-12', sex: 'M' },
+      ],
+    });
+    assert.deepEqual([result.type, result.orderId], ['VOID', '915634179313900302']);
+  });
+
+  it('quotes a refund of every ticket of the order', async () => {
+    const { provider, requests } = providerWith([[...detail], ['/json/refundPricing/generate', () => ({ body: fixture('pkfare/refund-pricing.json') })]]);
+    const quote = await provider.quoteRefund('916711515478196501');
+
+    const sent = requests.find((r) => r.path === '/json/refundPricing/generate')!.body.data;
+    assert.deepEqual({ ...sent, pnrList: undefined }, {
+      allPaxOfOrder: 1,
+      orderNum: '916711515478196501',
+      refundType: 0,
+      refundReason: '0',
+      pnrList: undefined,
+    });
+    assert.equal(sent.pnrList.length, 2);
+    assert.deepEqual(sent.pnrList[0], {
+      segmentNo: 1,
+      departure: 'YYC',
+      arrival: 'YVR',
+      flightNum: '211',
+      cabinClass: 'ECONOMY',
+      bookingCode: 'P',
+      pnr: 'NLVX8J1',
+      airPnr: '1NLVX8J',
+      ticketNums: [
+        { ticketNum: '6476781', lastName: 'PACHECO', firstName: 'SHEENA', cardType: 'P', cardNum: '89374924', birthday: '1993-01-14', sex: 'M' },
+        { ticketNum: '6476783', lastName: 'CLAY', firstName: 'APRIL', cardType: 'P', cardNum: '793871957', birthday: '2022-11-12', sex: 'M' },
+      ],
+    });
+
+    assert.deepEqual({ ...quote, raw: undefined }, {
+      provider: 'pkfare',
+      bookingId: '916711515478196501',
+      quoteId: '17142098504554584',
+      ready: true, // "refund_priced" in the example
+      status: 'refund_priced',
+      refundAmount: { amount: 36.08, currency: 'USD' }, // 4 x 9.02
+      nonRefundable: { amount: 0, currency: 'USD' },
+      refundMethod: 'Depends on payment method',
+      documentsRequired: false,
+      confirmBy: '2024-04-27 11:24:10',
+      raw: undefined,
+    });
+  });
+
+  it('checks a quote that is still being priced', async () => {
+    const { provider, requests } = providerWith([['/json/refundPricing/check', () => ({ body: fixture('pkfare/refund-pricing-check.json') })]]);
+    const quote = await provider.quoteRefund('917141251521581901', '17142189997610810');
+    assert.deepEqual(requests[0].body.data, { refundPricingId: '17142189997610810' });
+    assert.equal(requests.some((r) => r.path === '/json/orderDetail/V14'), false);
+    assert.deepEqual([quote.ready, quote.status, quote.refundAmount], [false, 'refund pricing', undefined]);
+  });
+
+  it('reads the status codes from the schema too', async () => {
+    const priced = fixture('pkfare/refund-pricing.json');
+    priced.data.refundPricingStatus = '2';
+    const { provider } = providerWith([['/json/refundPricing/check', () => ({ body: priced })]]);
+    const quote = await provider.quoteRefund('1', 'q');
+    assert.deepEqual([quote.ready, quote.status], [true, 'Priced']);
+  });
+
+  it('requests the refund with the quote', async () => {
+    const { provider, requests } = providerWith([[...detail], ['/json/refund-api/refundRequest', () => ({ body: fixture('pkfare/refund-request.json') })]]);
+    const result = await provider.refund('916711515478196501', '17142098504554584');
+    const sent = requests.find((r) => r.path === '/json/refund-api/refundRequest')!.body.data;
+    assert.equal(sent.refundPricingId, '17142098504554584');
+    assert.deepEqual([sent.allPaxOfOrder, sent.refundType, sent.refundReason], [1, 0, 0]);
+    assert.deepEqual(sent.pnrList.map((s: any) => s.segmentNo), ['1', '1']); // strings in RefundRequest (two PNRs, same segment)
+    assert.deepEqual([result.type, result.orderId, result.status], ['REFUND', '916783298501993902', 'Under review']);
+  });
+
+  it('refuses to refund an order without ticketed segments', async () => {
+    const order = fixture('pkfare/order-detail-infant.json');
+    order.data.pnrList = [];
+    const { provider, requests } = providerWith([['orderDetail/V14', () => ({ body: order })]]);
+    await assert.rejects(provider.refund('916711515478196501'), (err: unknown) => err instanceof ProviderError && err.code === 'NO_TICKETS');
+    assert.equal(requests.length, 1); // nothing sent after OrderDetail
   });
 });

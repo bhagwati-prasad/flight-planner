@@ -4,7 +4,7 @@ A small Express app for testing the **PKFare** and **Amadeus** flight booking AP
 one shared booking interface. It has a web page that walks through the whole flow, and it
 shows every request sent to the provider and every response.
 
-Flow: **search → price → (fare rules, bags and seats) → book → issue ticket → view booking → cancel**
+Flow: **search → price → (fare rules, bags and seats) → book → issue ticket → view booking → cancel, void or refund**
 
 The plan (epics and stories) is in [PLAN.md](PLAN.md). The provider API docs are in `docs/`.
 
@@ -67,6 +67,9 @@ interface BookingProvider {
   // optional: the API answers 501 for a provider without it
   getFareRules?(offer: PricedOffer): Promise<FareRules>;
   getAncillaries?(offer: PricedOffer): Promise<AncillaryOption[]>;
+  voidTicket?(bookingId: string): Promise<AfterSalesResult>;
+  quoteRefund?(bookingId: string, quoteId?: string): Promise<RefundQuote>;
+  refund?(bookingId: string, quoteId?: string): Promise<AfterSalesResult>;
 }
 ```
 
@@ -80,6 +83,9 @@ interface BookingProvider {
 | cancel | CancelOrder | Flight Order Management (DELETE) |
 | getFareRules | `miniRuleMap` from PrecisePricing, plus Penalty V4 text | Flight Offers Price with `include=detailed-fare-rules` |
 | getAncillaries | AncillaryPricing V7 (bags and seats); chosen ones go into PreciseBooking | Flight Offers Price with `include=bags` (bags only); chosen bags are priced again before the order |
+| voidTicket | OrderDetail, then VoidRequest | not in the specs (501) |
+| quoteRefund | OrderDetail, then RefundPricing; CheckRefundPricing with a `quoteId` | not in the specs (501) |
+| refund | OrderDetail, then RefundRequest | not in the specs (501) |
 
 Every offer and booking keeps the provider's original payload in `raw`, so the next step sends
 exactly what the provider expects. Infants are paired with adults in order: the first infant
@@ -102,6 +108,9 @@ the provider requests made for that call, with secrets masked.
 | `GET /api/:provider/bookings/:id` | |
 | `POST /api/:provider/bookings/:id/ticket` | |
 | `DELETE /api/:provider/bookings/:id` | |
+| `POST /api/:provider/bookings/:id/void` | |
+| `POST /api/:provider/bookings/:id/refund-quote` | `{ quoteId? }`: without it, a new quote; with it, check a quote that was not ready |
+| `POST /api/:provider/bookings/:id/refund` | `{ quoteId? }`. **The PNR is cancelled at once and cannot be restored.** |
 
 `:provider` is `pkfare`, `amadeus` or `mock`. Offers are kept in memory for 30 minutes.
 
@@ -139,7 +148,8 @@ plan). Points to watch:
 - **PKFare:** the docs recommend testing with airlines AK, UO and TG in the sandbox. Use real-looking
   names, not "TEST". Booking the same flight twice for the same passengers fails with `B029`, so cancel
   first. Right after booking, ticketing can fail with `B103`, `B107` or `B109` while the airline PNR is
-  created; wait about two minutes and try again.
+  created; wait about two minutes and try again. Voids are usually only possible on the day of
+  ticketing. A refund request cancels the PNR at once, so only refund test bookings you no longer need.
 - **Amadeus Enterprise:** some offices need a queuing office id, a ticketing agreement, or a different
   form of payment. Only the form of payment is configurable for now (`AMADEUS_PAYMENT_METHOD`).
 
