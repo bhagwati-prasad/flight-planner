@@ -7,6 +7,8 @@ const state = {
   provider: 'mock',
   /** The priced offer being booked. */
   priced: null,
+  /** Bags and seats offered for the priced offer, once loaded. */
+  extras: null,
   /** The booking on screen. */
   booking: null,
 };
@@ -44,6 +46,10 @@ function yearsAgo(years) {
 function formatMoney(price) {
   if (!price) return '';
   return `${price.currency} ${Number(price.total).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatAmount(money) {
+  return money ? formatMoney({ total: money.amount, currency: money.currency }) : '';
 }
 
 function formatMinutes(minutes) {
@@ -221,6 +227,7 @@ function renderPriced(offer) {
     notes.push(h('div', { class: 'notice' }, `The price changed from ${formatMoney(offer.previousPrice)} to ${formatMoney(offer.price)}. Book only if the new price is fine.`));
   }
   $('#fare-rules').replaceChildren();
+  clearExtras();
   $('#priced').replaceChildren(
     ...notes,
     h(
@@ -315,6 +322,87 @@ async function loadFareRules() {
   }
 }
 
+function clearExtras() {
+  state.extras = null;
+  document.querySelectorAll('#passenger-fields .extras').forEach((el) => el.remove());
+  $('#extras-summary').replaceChildren();
+}
+
+/** "SIN→BKK (ZZ100)" for segment numbers of the priced offer. */
+function describeSegments(numbers) {
+  const trip = state.priced.itineraries.flatMap((it) => it.segments);
+  const segments = numbers.map((n) => trip[n - 1]).filter(Boolean);
+  if (!segments.length) return numbers.length ? `segments ${numbers.join(', ')}` : 'whole trip';
+  const route = `${segments[0].origin}→${segments.at(-1).destination}`;
+  return `${route} (${segments.map((s) => `${s.carrier}${s.flightNumber}`).join(', ')})`;
+}
+
+function renderExtras(options) {
+  state.extras = options;
+  document.querySelectorAll('#passenger-fields .extras').forEach((el) => el.remove());
+  if (!options.length) {
+    $('#extras-summary').replaceChildren('No bags or seats are offered for this flight.');
+    return;
+  }
+  // One dropdown per journey for bags and per segment for seats.
+  const groups = new Map();
+  for (const option of options) {
+    const key = `${option.type}:${option.segments.join(',')}`;
+    if (!groups.has(key)) groups.set(key, { type: option.type, segments: option.segments, options: [] });
+    if (option.type === 'BAG' || option.seat?.available) groups.get(key).options.push(option);
+  }
+  for (const fieldset of document.querySelectorAll('#passenger-fields fieldset')) {
+    if (fieldset.dataset.type === 'INF') continue; // infants cannot have bags or seats
+    const selects = [...groups.values()]
+      .filter((g) => g.options.length)
+      // in trip order, the bag for a journey before its seats
+      .sort((a, b) => (a.segments[0] ?? 0) - (b.segments[0] ?? 0) || a.type.localeCompare(b.type))
+      .map((g) =>
+        h(
+          'label',
+          {},
+          `${g.type === 'BAG' ? 'Extra bag' : 'Seat'} · ${describeSegments(g.segments)}`,
+          h(
+            'select',
+            { class: 'extra', onchange: updateExtrasSummary },
+            h('option', { value: '' }, g.type === 'BAG' ? 'No extra bag' : 'No seat'),
+            g.options.map((o) =>
+              h('option', { value: o.id }, `${o.type === 'SEAT' ? o.description.replace(/^Seat /, '') : o.description} · ${formatAmount(o.price)}`),
+            ),
+          ),
+        ),
+      );
+    fieldset.append(h('div', { class: 'extras grid' }, selects));
+  }
+  updateExtrasSummary();
+}
+
+function updateExtrasSummary() {
+  if (!state.extras) return;
+  const chosen = [...document.querySelectorAll('#passenger-fields select.extra')]
+    .map((select) => state.extras.find((o) => o.id === select.value))
+    .filter(Boolean);
+  const byCurrency = new Map();
+  for (const o of chosen) byCurrency.set(o.price.currency, (byCurrency.get(o.price.currency) ?? 0) + o.price.amount);
+  const fare = state.priced.price;
+  const extras = [...byCurrency].map(([currency, amount]) => formatAmount({ amount, currency }));
+  let text = `${chosen.length} extra${chosen.length === 1 ? '' : 's'} chosen`;
+  if (chosen.length) text += `: ${extras.join(' + ')}`;
+  if (chosen.length && byCurrency.size === 1 && byCurrency.has(fare.currency)) {
+    text += `. Fare ${formatMoney(fare)} + extras = ${formatMoney({ total: fare.total + byCurrency.get(fare.currency), currency: fare.currency })}`;
+  }
+  $('#extras-summary').replaceChildren(text);
+}
+
+async function loadExtras() {
+  if (!state.priced) return;
+  try {
+    renderExtras(await api('POST', providerPath('/ancillaries'), { offerId: state.priced.id }));
+  } catch {
+    // error already shown
+  }
+}
+
 function renderBooking(booking) {
   state.booking = booking;
   const isCancelled = booking.status === 'cancelled';
@@ -335,6 +423,20 @@ function renderBooking(booking) {
           {},
           h('thead', {}, h('tr', {}, h('th', {}, 'Passenger'), h('th', {}, 'Type'), h('th', {}, 'Tickets'))),
           h('tbody', {}, booking.passengers.map((p) => h('tr', {}, h('td', {}, `${p.firstName} ${p.lastName}`), h('td', {}, p.type), h('td', {}, p.ticketNumbers?.join(', ') || '-')))),
+        )
+      : null,
+    booking.ancillaries?.length
+      ? h(
+          'table',
+          {},
+          h('thead', {}, h('tr', {}, ['Passenger', 'Extra', 'Segments', 'Price', 'Status'].map((t) => h('th', {}, t)))),
+          h(
+            'tbody',
+            {},
+            booking.ancillaries.map((a) =>
+              h('tr', {}, h('td', {}, a.passenger), h('td', {}, a.description), h('td', {}, a.segments?.join(', ') ?? ''), h('td', {}, formatAmount(a.price)), h('td', {}, a.status ?? '')),
+            ),
+          ),
         )
       : null,
     booking.itineraries?.length ? h('div', {}, booking.itineraries.map((it, i) => renderItinerary(it, i, booking.itineraries.length))) : null,
@@ -366,7 +468,9 @@ async function loadProviders() {
 
 function resetFlow() {
   state.priced = null;
+  state.extras = null;
   state.booking = null;
+  $('#extras-summary').replaceChildren();
   $('#offers').replaceChildren();
   $('#priced-section').hidden = true;
   $('#booking').replaceChildren();
@@ -422,6 +526,8 @@ async function book(event) {
     if (f.get(`${p}.docNumber`)) {
       passenger.document = { number: f.get(`${p}.docNumber`), expiryDate: f.get(`${p}.docExpiry`), issuingCountry: f.get(`${p}.docCountry`) };
     }
+    const ancillaryIds = [...set.querySelectorAll('select.extra')].map((select) => select.value).filter(Boolean);
+    if (ancillaryIds.length) passenger.ancillaryIds = ancillaryIds;
     return passenger;
   });
   const contact = {
@@ -516,6 +622,7 @@ $('#book-form').addEventListener('submit', book);
 $('#fill-test-data').addEventListener('click', fillTestData);
 $('#reprice').addEventListener('click', () => state.priced && priceOffer(state.priced.id));
 $('#show-fare-rules').addEventListener('click', loadFareRules);
+$('#load-extras').addEventListener('click', loadExtras);
 $('#lookup-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const id = new FormData(event.target).get('bookingId').trim();

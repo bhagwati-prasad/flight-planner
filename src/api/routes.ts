@@ -105,10 +105,21 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
   );
 
   router.post(
+    '/:provider/ancillaries',
+    handle(async (provider, req) => {
+      if (!provider.getAncillaries) throw new NotSupportedError(provider.name, 'bags and seats');
+      const offer = findPricedOffer(provider, parseOfferId(req.body), 'ask for bags and seats');
+      const options = await provider.getAncillaries(offer);
+      store.setAncillaries(offer.id, options);
+      return options;
+    }),
+  );
+
+  router.post(
     '/:provider/bookings',
     handle(async (provider, req) => {
       const offer = findPricedOffer(provider, parseOfferId(req.body), 'book');
-      const { passengers, contact } = parseBookingDetails(req.body, offer);
+      const { passengers, contact } = parseBookingDetails(req.body, offer, store.getAncillaries(offer.id));
       return provider.book({ offer, passengers, contact });
     }),
   );

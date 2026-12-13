@@ -304,7 +304,7 @@ describe('PKFare booking flow', () => {
     const { provider, requests } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail.json') })]]);
     const booking = await provider.getBooking('917863582953977101');
 
-    assert.deepEqual(requests[0].body.data, { orderNum: '917863582953977101', includeFields: 'passengers,journeys,solutions' });
+    assert.deepEqual(requests[0].body.data, { orderNum: '917863582953977101', includeFields: 'passengers,journeys,solutions,ancillary' });
     assert.equal(booking.id, '917863582953977101');
     assert.equal(booking.status, 'ticketing');
     assert.equal(booking.providerStatus, 'ISS_PRC');
@@ -430,5 +430,134 @@ describe('PKFare fare rules', () => {
     const [offer] = await provider.search(roundTrip);
     const rules = await provider.getFareRules(await provider.price(offer));
     assert.deepEqual(rules.texts, [{ title: 'Fare rules 1', text: 'Refer to structured rules.' }]);
+  });
+});
+
+describe('PKFare bags and seats', () => {
+  /** Priced FD501 HKG-DMK / FD504 DMK-HKG, the flights the AncillaryPricing example is for. */
+  async function setup(extraRoutes: Parameters<typeof fakeFetch>[0] = []) {
+    const { provider, requests } = providerWith([
+      ['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })],
+      ['precisePricing_V12', () => ({ body: fixture('pkfare/pricing-roundtrip.json') })],
+      ['ancillaryPricingV7', () => ({ body: fixture('pkfare/ancillary-pricing.json') })],
+      ...extraRoutes,
+    ]);
+    const [offer] = await provider.search(roundTrip);
+    const priced = await provider.price(offer);
+    return { provider, requests, priced, options: await provider.getAncillaries(priced) };
+  }
+
+  it('asks AncillaryPricing for bags and seats of the priced solution', async () => {
+    const { requests, priced } = await setup();
+    const sent = requests.find((r) => r.path === '/json/ancillaryPricingV7')!.body;
+    assert.ok(sent.Authentication);
+    assert.deepEqual(sent.pricing.ancillary, [1, 2]);
+    assert.equal(sent.pricing.solutionId, (priced.raw as PkOfferRaw).solution.solutionId);
+    assert.deepEqual([sent.pricing.adults, sent.pricing.children, sent.pricing.infants], ['1', '1', '0']); // as priced
+    assert.equal(sent.pricing.journeys.journey_1[0].flightNum, '504');
+  });
+
+  it('maps bags per journey and seats per segment', async () => {
+    const { options } = await setup();
+    const bags = options.filter((o) => o.type === 'BAG');
+    const seats = options.filter((o) => o.type === 'SEAT');
+    assert.equal(bags.length, 10); // 5 weights for each of the 2 journeys
+    assert.deepEqual(bags[0], {
+      id: '58ef0820cfb6dee57c3f89e6d4600be4',
+      type: 'BAG',
+      description: 'Checked bag 20KG',
+      price: { amount: 28.3, currency: 'USD' },
+      segments: [2], // FD504, the return
+      raw: bags[0].raw,
+    });
+    assert.equal(bags[2].description, 'Checked bag 40KG (1 bag must not exceed 32 kg)');
+    assert.deepEqual(bags[5].segments, [1]); // FD501, the outbound
+
+    assert.equal(seats.length, 22);
+    assert.deepEqual(seats[0].seat, { number: '1A', row: '1', column: 'A', available: true, characteristics: ['window'] });
+    assert.deepEqual(seats[0].price, { amount: 14.91, currency: 'USD' });
+    assert.deepEqual(seats[0].segments, [1]);
+    assert.equal(seats.find((o) => o.seat?.number === '12A' && o.segments[0] === 1)?.seat?.available, false);
+    assert.deepEqual(seats[11].segments, [2]);
+  });
+
+  it('sends the chosen bag and seat with the passenger in PreciseBooking', async () => {
+    const { provider, requests, priced, options } = await setup([
+      ['preciseBooking_V8', () => ({ body: fixture('pkfare/booking-with-baggage.json') })],
+    ]);
+    const bag = options.find((o) => o.type === 'BAG' && o.segments[0] === 1)!;
+    const seat = options.find((o) => o.type === 'SEAT' && o.segments[0] === 1)!;
+    const booking = await provider.book({
+      offer: priced,
+      passengers: [
+        { type: 'ADT', firstName: 'Mary', lastName: 'Jones', gender: 'F', dateOfBirth: '1993-06-22', nationality: 'PH', ancillaries: [bag, seat] },
+      ],
+      contact: { firstName: 'Mary', lastName: 'Jones', email: 'mary@example.com', phoneCountryCode: '63', phone: '9171234567' },
+    });
+
+    const sent = requests.find((r) => r.path === '/json/preciseBooking_V8')!.body.booking.ancillary;
+    const outbound = { airline: 'FD', departure: 'HKG', departureDate: '2024-12-15', departureTime: '14:40', arrival: 'DMK', arrivalDate: '2024-12-15', arrivalTime: '16:40', bookingCode: 'Z', flightNum: '501' };
+    assert.deepEqual(sent, [
+      {
+        ancillaryPassenger: { firstName: 'Mary', lastName: 'Jones', psgType: 'ADT' },
+        ancillaries: {
+          baggage: [
+            {
+              ancillaryType: 1,
+              ancillaryKey: bag.id,
+              payBaggageType: '1',
+              baggagePiece: '-1',
+              baggageWeight: '20KG',
+              baggageCurrency: 'USD',
+              baggagePrice: '32.99',
+              ancillaryJourneys: [outbound],
+            },
+          ],
+          seat: [
+            {
+              ancillaryType: '2',
+              ancillaryKey: seat.id,
+              seatName: '1A',
+              column: 'A',
+              row: '1',
+              seatCurrency: 'USD',
+              seatPrice: '14.910',
+              characteristics: ['window'],
+              ancillarySegment: outbound,
+            },
+          ],
+        },
+      },
+    ]);
+
+    // The booking example is for other flights (MU501 + MU9862) and has one bag.
+    assert.equal(booking.ancillaries?.length, 1);
+    const booked = booking.ancillaries![0];
+    assert.deepEqual(
+      [booked.passenger, booked.type, booked.description],
+      ['Mary Jones', 'BAG', 'Checked bag 50KG, 1 piece (extra 1 piece baggage)'],
+    );
+    assert.deepEqual(booked.price, { amount: 663, currency: 'CNY' });
+    assert.deepEqual([...booked.segments!].sort(), [1, 2]);
+  });
+
+  it('leaves ancillary out of PreciseBooking when none are chosen', async () => {
+    const { provider, requests, priced } = await setup([['preciseBooking_V8', () => ({ body: fixture('pkfare/booking.json') })]]);
+    await provider.book({
+      offer: priced,
+      passengers: [{ type: 'ADT', firstName: 'Mary', lastName: 'Jones', gender: 'F', dateOfBirth: '1993-06-22', nationality: 'PH' }],
+      contact: { firstName: 'Mary', lastName: 'Jones', email: 'mary@example.com', phoneCountryCode: '63', phone: '9171234567' },
+    });
+    assert.equal(requests.find((r) => r.path === '/json/preciseBooking_V8')!.body.booking.ancillary, undefined);
+  });
+
+  it('reads booked bags and seats from OrderDetail', async () => {
+    const { provider } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-ancillaries.json') })]]);
+    const booking = await provider.getBooking('917070354395357001');
+    assert.deepEqual(booking.ancillaries, [
+      { passenger: 'SHASHA XIA', type: 'BAG', description: 'Cabin bag 30KG, 1 piece', segments: [1], price: { amount: 40, currency: 'CNY' }, status: 'ISSED' },
+      { passenger: 'SHASHA XIA', type: 'BAG', description: 'Checked bag 10KG, 1 piece', segments: [1], price: { amount: 20, currency: 'CNY' }, status: 'ISSED' },
+      { passenger: 'SHASHA XIA', type: 'SEAT', description: 'Seat 5A (window)', segments: [1], price: { amount: 81, currency: 'CNY' }, status: 'ISSED' },
+    ]);
   });
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ProviderError } from '../src/booking/errors.ts';
+import { ProviderError, ValidationError } from '../src/booking/errors.ts';
 import type { Passenger, PricedOffer } from '../src/booking/types.ts';
 import { AmadeusClient, readAmadeusConfig, type AmadeusConfig } from '../src/providers/amadeus/client.ts';
 import { AmadeusProvider, isoMinutes, type AmFlightOffer } from '../src/providers/amadeus/provider.ts';
@@ -326,5 +326,110 @@ describe('Amadeus fare rules', () => {
     const { provider } = providerWith([['/v1/shopping/flight-offers/pricing', () => ({ body: fixture('amadeus/pricing.json') })]]);
     const rules = await provider.getFareRules(pricedOffer(fixture('amadeus/pricing.json').data.flightOffers[0]));
     assert.deepEqual([rules.penalties, rules.texts], [[], []]);
+  });
+});
+
+describe('Amadeus bags', () => {
+  /** The pricing example from the spec, with bag options added in the documented shape. */
+  function pricingWithBags() {
+    const res = fixture('amadeus/pricing.json');
+    res.included = {
+      bags: {
+        '1': { quantity: 1, name: 'CHECKED_BAG', price: { amount: '30.00', currencyCode: 'USD' }, bookableByItinerary: true, segmentIds: ['3', '4'], travelerIds: ['1', '2'] },
+        '2': { quantity: 2, name: 'CHECKED_BAG', price: { amount: '70.00', currencyCode: 'USD' }, bookableByItinerary: true, segmentIds: ['47', '48'], travelerIds: ['1'] },
+      },
+    };
+    return res;
+  }
+
+  const pricedOffer = (): PricedOffer => {
+    const raw = fixture('amadeus/pricing.json').data.flightOffers[0];
+    return {
+      id: 'x',
+      provider: 'amadeus',
+      itineraries: [],
+      price: { total: 2778.98, currency: 'USD' },
+      passengers: { adults: 1, children: 1, infants: 0 },
+      raw,
+      priced: true,
+      documentRequired: false,
+    };
+  };
+
+  const adult: Passenger = { type: 'ADT', firstName: 'Stephane', lastName: 'Martin', gender: 'M', dateOfBirth: '1980-01-01', nationality: 'FR' };
+  const child: Passenger = { type: 'CHD', firstName: 'Emilie', lastName: 'Martin', gender: 'F', dateOfBirth: '2018-01-01', nationality: 'FR' };
+  const contact = { firstName: 'Stephane', lastName: 'Martin', email: 'stephane@example.com', phoneCountryCode: '33', phone: '612345678' };
+
+  it('prices with include=bags and maps each bag choice to an option', async () => {
+    const { provider, requests } = providerWith([['/v1/shopping/flight-offers/pricing', () => ({ body: pricingWithBags() })]]);
+    const options = await provider.getAncillaries(pricedOffer());
+    assert.equal(requests[1].url, 'https://test.travel.api.amadeus.com/v1/shopping/flight-offers/pricing?include=bags');
+    assert.deepEqual(
+      options.map(({ id, type, description, price, segments }) => ({ id, type, description, price, segments })),
+      [
+        { id: 'bag-1', type: 'BAG', description: '1 extra checked bag', price: { amount: 30, currency: 'USD' }, segments: [1, 2] },
+        { id: 'bag-2', type: 'BAG', description: '2 extra checked bags', price: { amount: 70, currency: 'USD' }, segments: [3, 4] },
+      ],
+    );
+  });
+
+  it('adds the bag to the traveler, prices again and books the confirmed offer', async () => {
+    const order = fixture('amadeus/create-order.json');
+    const repriced = fixture('amadeus/pricing.json');
+    repriced.data.flightOffers[0].id = 'repriced';
+    let pricingCalls = 0;
+    const { provider, requests } = providerWith([
+      ['/v1/shopping/flight-offers/pricing', () => (++pricingCalls === 1 ? { body: pricingWithBags() } : { body: repriced })],
+      ['/v1/booking/flight-orders', () => ({ status: 201, body: order })],
+    ]);
+    const offer = pricedOffer();
+    const [bag] = await provider.getAncillaries(offer);
+    const booking = await provider.book({ offer, passengers: [{ ...adult, ancillaries: [bag] }, child], contact });
+
+    const reprice = requests.find((r) => r.url.endsWith('/flight-offers/pricing') && r.method === 'POST')!.body.data.flightOffers[0];
+    const servicesOf = (travelerId: string) =>
+      reprice.travelerPricings
+        .find((tp: any) => tp.travelerId === travelerId)
+        .fareDetailsBySegment.map((f: any) => [f.segmentId, f.additionalServices?.chargeableCheckedBags]);
+    assert.deepEqual(servicesOf('1'), [
+      ['3', { quantity: 1 }],
+      ['4', { quantity: 1 }],
+      ['47', undefined],
+      ['48', undefined],
+    ]);
+    assert.ok(servicesOf('2').every(([, bags]: [string, unknown]) => bags === undefined));
+    // the offer that was priced is not changed
+    assert.equal((offer.raw as AmFlightOffer).travelerPricings![0].fareDetailsBySegment![0].hasOwnProperty('additionalServices'), false);
+
+    const created = requests.find((r) => r.path === '/v1/booking/flight-orders')!.body.data;
+    assert.equal(created.flightOffers[0].id, 'repriced');
+
+    // The create-order example has a bag and a seat per segment for the child.
+    assert.deepEqual(booking.ancillaries, [
+      { passenger: 'EMILIE MARTIN', type: 'BAG', description: '1 extra checked bag (20KG)', segments: [1, 2, 3, 4] },
+      { passenger: 'EMILIE MARTIN', type: 'SEAT', description: 'Seat 33D', segments: [1] },
+      { passenger: 'EMILIE MARTIN', type: 'SEAT', description: 'Seat 28A', segments: [2] },
+      { passenger: 'EMILIE MARTIN', type: 'SEAT', description: 'Seat 12C', segments: [3] },
+      { passenger: 'EMILIE MARTIN', type: 'SEAT', description: 'Seat 33D', segments: [4] },
+    ]);
+  });
+
+  it('does not price again when no bags are chosen', async () => {
+    const { provider, requests } = providerWith([['/v1/booking/flight-orders', () => ({ status: 201, body: fixture('amadeus/create-order.json') })]]);
+    await provider.book({ offer: pricedOffer(), passengers: [adult, child], contact });
+    assert.deepEqual(
+      requests.map((r) => r.path),
+      ['/v1/security/oauth2/token', '/v1/booking/flight-orders'],
+    );
+  });
+
+  it('refuses a bag that is not offered for the passenger', async () => {
+    const { provider } = providerWith([['/v1/shopping/flight-offers/pricing', () => ({ body: pricingWithBags() })]]);
+    const offer = pricedOffer();
+    const [, twoBags] = await provider.getAncillaries(offer); // only for traveler 1, the adult
+    await assert.rejects(
+      provider.book({ offer, passengers: [adult, { ...child, ancillaries: [twoBags] }], contact }),
+      (err: unknown) => err instanceof ValidationError && /2 extra checked bags is not offered for Emilie Martin/.test(err.message),
+    );
   });
 });

@@ -114,3 +114,6 @@ pre { margin: 6px 0 0; padding: 8px; background: #f3f4f6; border-radius: 6px; ov
 td.allowed.yes { color: var(--ok); font-weight: 600; }
 td.allowed.no { color: var(--bad); font-weight: 600; }
 td.allowed.depends { color: var(--warn); font-weight: 600; }
+.extras { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.extras.grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+#extras-summary { margin-top: 8px; }

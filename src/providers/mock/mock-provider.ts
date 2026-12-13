@@ -5,6 +5,7 @@
 import { randomInt } from 'node:crypto';
 import { ProviderError } from '../../booking/errors.ts';
 import type {
+  AncillaryOption,
   BookRequest,
   Booking,
   BookingProvider,
@@ -168,6 +169,51 @@ export class MockProvider implements BookingProvider {
     return rules;
   }
 
+  async getAncillaries(offer: PricedOffer): Promise<AncillaryOption[]> {
+    const currency = offer.price.currency;
+    const options: AncillaryOption[] = [];
+    let position = 0;
+    offer.itineraries.forEach((itinerary, journey) => {
+      const segments = itinerary.segments.map(() => ++position);
+      for (const [kg, amount] of [
+        [20, 30],
+        [30, 45],
+      ]) {
+        options.push({
+          id: `bag-${journey + 1}-${kg}`,
+          type: 'BAG',
+          description: `Checked bag ${kg}KG`,
+          price: { amount, currency },
+          segments,
+          raw: { journey: journey + 1, kg },
+        });
+      }
+      // A small cabin per segment: rows 10-13, seats A-F, row 12 is an exit row, a few seats taken.
+      for (const segment of segments) {
+        for (const row of ['10', '11', '12', '13']) {
+          for (const column of ['A', 'B', 'C', 'D', 'E', 'F']) {
+            const characteristics = [
+              'AF'.includes(column) ? 'window' : 'CD'.includes(column) ? 'aisle' : 'middle',
+              ...(row === '12' ? ['exit row'] : []),
+            ];
+            const number = `${row}${column}`;
+            options.push({
+              id: `seat-${segment}-${number}`,
+              type: 'SEAT',
+              description: `Seat ${number} (${characteristics.join(', ')})`,
+              price: { amount: (characteristics[0] === 'middle' ? 8 : 12) + (row === '12' ? 10 : 0), currency },
+              segments: [segment],
+              seat: { number, row, column, available: !['10C', '11D', '12A'].includes(number), characteristics },
+              raw: { segment, number },
+            });
+          }
+        }
+      }
+    });
+    record('ancillaries', { offer: offer.raw }, { bags: options.filter((o) => o.type === 'BAG').length, seats: options.length });
+    return options;
+  }
+
   async book({ offer, passengers, contact }: BookRequest): Promise<Booking> {
     const deadline = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
     const booking: Booking = {
@@ -181,6 +227,15 @@ export class MockProvider implements BookingProvider {
       itineraries: offer.itineraries,
       price: offer.price,
       ticketingDeadline: deadline,
+      ancillaries: passengers.flatMap((p) =>
+        (p.ancillaries ?? []).map((o) => ({
+          passenger: `${p.firstName} ${p.lastName}`,
+          type: o.type,
+          description: o.description,
+          segments: o.segments,
+          price: o.price,
+        })),
+      ),
       raw: { contact },
     };
     this.#bookings.set(booking.id, booking);

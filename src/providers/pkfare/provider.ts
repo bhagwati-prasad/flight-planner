@@ -6,11 +6,14 @@
 //   getBooking   -> OrderDetail V14
 //   cancel       -> CancelOrder
 //   getFareRules -> miniRuleMap from PrecisePricing, plus Penalty V4 text
+//   getAncillaries -> AncillaryPricing V7 (bags and seats); chosen ones go into PreciseBooking
 // API docs: docs/pkfare/API Docs/API Reference/Air ticket booking APIs/
 
 import { ProviderError } from '../../booking/errors.ts';
-import { numberPassengers } from '../../booking/passengers.ts';
+import { numberPassengers, type NumberedPassenger } from '../../booking/passengers.ts';
 import type {
+  AncillaryOption,
+  BookedAncillary,
   BookRequest,
   Booking,
   BookingProvider,
@@ -130,6 +133,75 @@ export interface PkOfferRaw {
   segments: PkSegment[];
 }
 
+/** A segment as the ancillary APIs describe it. */
+interface PkAncillarySegment {
+  airline: string;
+  flightNum: string;
+  departure: string;
+  departureDate: string;
+  departureTime?: string;
+  arrival: string;
+  arrivalDate: string;
+  arrivalTime?: string;
+  bookingCode?: string;
+  segmentKey?: string;
+}
+
+interface PkBaggage {
+  ancillaryKey?: string;
+  /** The booking response examples call the key ancillaryId. */
+  ancillaryId?: string;
+  payBaggageType: number | string;
+  baggagePiece: number | string;
+  baggageWeight: string;
+  baggageCurrency: string;
+  baggagePrice: number | string;
+  description?: string;
+  ancillaryJourneys?: PkAncillarySegment[];
+  segments?: PkAncillarySegment[];
+}
+
+interface PkSeat {
+  ancillaryKey?: string;
+  ancillaryId?: string;
+  seatName: string;
+  column: string;
+  row: string;
+  seatCategory?: string;
+  available?: string | boolean;
+  seatCurrency: string;
+  seatPrice: number | string;
+  characteristics?: string[];
+  ancillarySegment?: PkAncillarySegment;
+  segment?: PkAncillarySegment;
+}
+
+/** One item of the AncillaryPricing response: bags for a journey, or seat maps for its segments. */
+interface PkAncillaryItem {
+  ancillaryType: number;
+  ancillary?: {
+    journeys?: PkAncillarySegment[];
+    ancillaries?: { baggage?: PkBaggage[]; seat?: Array<{ segmentKey?: string; seatMaps?: PkSeat[] }> };
+  };
+}
+
+/** Ancillaries per passenger, as PreciseBooking returns them. */
+interface PkPassengerAncillaries {
+  firstName: string;
+  lastName: string;
+  psgType?: string;
+  ancillaries?: { baggage?: PkBaggage[]; seat?: PkSeat[] };
+}
+
+/** OrderDetail ancillaryItems. */
+interface PkAncillaryOrderItem {
+  itemStatus?: string;
+  ancillaryInfo?: Array<{
+    baggage?: PkBaggage & { firstName: string; lastName: string };
+    seat?: PkSeat & { firstName: string; lastName: string };
+  }>;
+}
+
 interface PkOrderSegment {
   airline: string;
   flightNum: string;
@@ -154,6 +226,7 @@ interface PkOrder {
   passengers?: Array<{ firstName: string; lastName: string; psgType: PassengerType; ticketNum?: string | null }>;
   journeys?: Array<{ journeyTime?: number; segments: PkOrderSegment[] }>;
   solutions?: PkSolution[];
+  ancillaryItems?: PkAncillaryOrderItem[];
 }
 
 // ---------- mapping helpers ----------
@@ -399,6 +472,142 @@ function otherRuleTexts(rules: PkSolution['otherFareRules']): FareRuleText[] {
   );
 }
 
+/** 1-based position of an ancillary segment in the trip, or 0 if it is not found. */
+function positionOf(trip: Segment[], s: PkAncillarySegment | undefined): number {
+  if (!s) return 0;
+  return (
+    trip.findIndex(
+      (t) => t.carrier === s.airline && t.flightNumber === s.flightNum && t.origin === s.departure && t.departure.startsWith(s.departureDate),
+    ) + 1
+  );
+}
+
+function positionsOf(trip: Segment[], segments: PkAncillarySegment[] | undefined): number[] {
+  return (segments ?? []).map((s) => positionOf(trip, s)).filter((n) => n > 0);
+}
+
+/** The segment fields the booking request expects (no segmentKey or cabin). */
+function requestSegment(s: PkAncillarySegment) {
+  const { airline, departure, departureDate, departureTime, arrival, arrivalDate, arrivalTime, bookingCode, flightNum } = s;
+  return { airline, departure, departureDate, departureTime, arrival, arrivalDate, arrivalTime, bookingCode, flightNum };
+}
+
+function bagDescription(b: PkBaggage): string {
+  const pieces = Number(b.baggagePiece);
+  const size = [b.baggageWeight, pieces > 0 ? `${pieces} piece${pieces > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+  const kind = Number(b.payBaggageType) === 2 ? 'Cabin bag' : 'Checked bag';
+  return `${kind} ${size}${b.description ? ` (${b.description})` : ''}`.trim();
+}
+
+function seatDescription(seat: PkSeat): string {
+  const traits = seat.characteristics ?? [];
+  return `Seat ${seat.seatName}${traits.length ? ` (${traits.join(', ')})` : ''}`;
+}
+
+/** AncillaryPricing items -> one option per bag and per seat. */
+export function pkfareAncillaryOptions(items: PkAncillaryItem[], trip: Segment[]): AncillaryOption[] {
+  const options: AncillaryOption[] = [];
+  for (const item of items ?? []) {
+    const journeys = item.ancillary?.journeys ?? [];
+    for (const baggage of item.ancillary?.ancillaries?.baggage ?? []) {
+      options.push({
+        id: baggage.ancillaryKey ?? baggage.ancillaryId ?? '',
+        type: 'BAG',
+        description: bagDescription(baggage),
+        price: { amount: Number(baggage.baggagePrice), currency: baggage.baggageCurrency },
+        segments: positionsOf(trip, journeys),
+        raw: { baggage, journeys },
+      });
+    }
+    for (const map of item.ancillary?.ancillaries?.seat ?? []) {
+      const segment = journeys.find((j) => j.segmentKey === map.segmentKey) ?? journeys[0];
+      const position = positionOf(trip, segment);
+      for (const seat of map.seatMaps ?? []) {
+        options.push({
+          id: seat.ancillaryKey ?? seat.ancillaryId ?? `seat-${position}-${seat.seatName}`,
+          type: 'SEAT',
+          description: seatDescription(seat),
+          price: { amount: Number(seat.seatPrice), currency: seat.seatCurrency },
+          segments: position ? [position] : [],
+          seat: {
+            number: seat.seatName,
+            row: seat.row,
+            column: seat.column,
+            available: String(seat.available).toLowerCase() === 'true',
+            characteristics: seat.characteristics ?? [],
+          },
+          raw: { seat, segment },
+        });
+      }
+    }
+  }
+  return options;
+}
+
+/** Chosen options -> the ancillary list of the PreciseBooking request. Infants never have any. */
+function ancillariesForBooking(passengers: NumberedPassenger[]) {
+  return passengers
+    .filter((p) => p.ancillaries?.length)
+    .map((p) => {
+      const bags = p.ancillaries!.filter((o) => o.type === 'BAG').map((o) => {
+        const { baggage, journeys } = o.raw as { baggage: PkBaggage; journeys: PkAncillarySegment[] };
+        return {
+          ancillaryType: 1,
+          ancillaryKey: baggage.ancillaryKey ?? baggage.ancillaryId,
+          payBaggageType: String(baggage.payBaggageType),
+          baggagePiece: String(baggage.baggagePiece),
+          baggageWeight: baggage.baggageWeight,
+          baggageCurrency: baggage.baggageCurrency,
+          baggagePrice: String(baggage.baggagePrice),
+          ...(baggage.description ? { description: baggage.description } : {}),
+          ancillaryJourneys: journeys.map(requestSegment),
+        };
+      });
+      const seats = p.ancillaries!.filter((o) => o.type === 'SEAT').map((o) => {
+        const { seat, segment } = o.raw as { seat: PkSeat; segment: PkAncillarySegment };
+        return {
+          ancillaryType: '2',
+          ancillaryKey: seat.ancillaryKey ?? seat.ancillaryId,
+          seatName: seat.seatName,
+          column: seat.column,
+          row: seat.row,
+          ...(seat.seatCategory ? { seatCategory: seat.seatCategory } : {}),
+          seatCurrency: seat.seatCurrency,
+          seatPrice: String(seat.seatPrice),
+          characteristics: seat.characteristics ?? [],
+          ancillarySegment: requestSegment(segment),
+        };
+      });
+      return {
+        ancillaryPassenger: { firstName: p.firstName, lastName: p.lastName, psgType: p.type },
+        ancillaries: { ...(bags.length ? { baggage: bags } : {}), ...(seats.length ? { seat: seats } : {}) },
+      };
+    });
+}
+
+function bookedBag(b: PkBaggage, passenger: string, trip: Segment[], status?: string): BookedAncillary {
+  return {
+    passenger,
+    type: 'BAG',
+    description: bagDescription(b),
+    segments: positionsOf(trip, b.ancillaryJourneys ?? b.segments),
+    price: { amount: Number(b.baggagePrice), currency: b.baggageCurrency },
+    ...(status ? { status } : {}),
+  };
+}
+
+function bookedSeat(seat: PkSeat, passenger: string, trip: Segment[], status?: string): BookedAncillary {
+  const position = positionOf(trip, seat.ancillarySegment ?? seat.segment);
+  return {
+    passenger,
+    type: 'SEAT',
+    description: seatDescription(seat),
+    segments: position ? [position] : [],
+    price: { amount: Number(seat.seatPrice), currency: seat.seatCurrency },
+    ...(status ? { status } : {}),
+  };
+}
+
 function orderToBooking(order: PkOrder, raw: unknown): Booking {
   const passengers = (order.passengers ?? []).map((p) => ({
     type: p.psgType,
@@ -412,6 +621,28 @@ function orderToBooking(order: PkOrder, raw: unknown): Booking {
     infants: passengers.filter((p) => p.type === 'INF').length,
   };
   const solution = order.solutions?.[0];
+  const itineraries: Itinerary[] = (order.journeys ?? []).map((j) => ({
+    durationMinutes: j.journeyTime,
+    segments: j.segments.map((s) => ({
+      carrier: s.airline,
+      flightNumber: s.flightNum,
+      origin: s.departure,
+      destination: s.arrival,
+      departure: `${s.departureDate}T${s.departureTime}`,
+      arrival: `${s.arrivalDate}T${s.arrivalTime}`,
+      cabin: s.cabinClass,
+      bookingClass: s.bookingCode,
+      aircraft: s.equipment,
+      durationMinutes: s.flightTime,
+    })),
+  }));
+  const trip = itineraries.flatMap((it) => it.segments);
+  const ancillaries = (order.ancillaryItems ?? []).flatMap((item) =>
+    (item.ancillaryInfo ?? []).flatMap((info) => [
+      ...(info.baggage ? [bookedBag(info.baggage, `${info.baggage.firstName} ${info.baggage.lastName}`, trip, item.itemStatus)] : []),
+      ...(info.seat ? [bookedSeat(info.seat, `${info.seat.firstName} ${info.seat.lastName}`, trip, item.itemStatus)] : []),
+    ]),
+  );
   return {
     provider: 'pkfare',
     id: order.orderNum,
@@ -420,23 +651,10 @@ function orderToBooking(order: PkOrder, raw: unknown): Booking {
     pnr: order.pnr || undefined,
     airlinePnr: order.airPnr || undefined,
     passengers,
-    itineraries: (order.journeys ?? []).map((j) => ({
-      durationMinutes: j.journeyTime,
-      segments: j.segments.map((s) => ({
-        carrier: s.airline,
-        flightNumber: s.flightNum,
-        origin: s.departure,
-        destination: s.arrival,
-        departure: `${s.departureDate}T${s.departureTime}`,
-        arrival: `${s.arrivalDate}T${s.arrivalTime}`,
-        cabin: s.cabinClass,
-        bookingClass: s.bookingCode,
-        aircraft: s.equipment,
-        durationMinutes: s.flightTime,
-      })),
-    })),
+    itineraries,
     price: solution ? pkfareTotal(solution, pax) : undefined,
     ticketingDeadline: order.lastTktTime || undefined,
+    ...(ancillaries.length ? { ancillaries } : {}),
     raw,
   };
 }
@@ -520,11 +738,32 @@ export class PkfareProvider implements BookingProvider {
     };
   }
 
+  async getAncillaries(offer: PricedOffer): Promise<AncillaryOption[]> {
+    // Bags (1) and seats (2) for the priced solution. PKFare asks for this within 30 minutes of PrecisePricing.
+    const raw = offer.raw as PkOfferRaw;
+    const { solution } = raw;
+    const pricing: Record<string, unknown> = {
+      solutionId: solution.solutionId,
+      journeys: journeysForRequest(raw),
+      adults: String(offer.passengers.adults),
+      children: String(offer.passengers.children),
+      infants: String(offer.passengers.infants),
+      ancillary: [1, 2],
+    };
+    if (solution.brandFare) pricing.brandFare = solution.brandFare;
+    if (hasTags(solution.multiTags)) pricing.multiTags = tagsForBooking(solution.multiTags);
+
+    const data = await this.#client.post<PkAncillaryItem[]>('/json/ancillaryPricingV7', { pricing });
+    return pkfareAncillaryOptions(data ?? [], offer.itineraries.flatMap((it) => it.segments));
+  }
+
   async book({ offer, passengers, contact }: BookRequest): Promise<Booking> {
     const raw = offer.raw as PkOfferRaw;
     const { solution } = raw;
+    const numbered = numberPassengers(passengers);
+    const ancillary = ancillariesForBooking(numbered);
     const booking = {
-      passengers: numberPassengers(passengers).map((p) => ({
+      passengers: numbered.map((p) => ({
         passengerIndex: p.index,
         birthday: p.dateOfBirth,
         firstName: p.firstName,
@@ -554,12 +793,21 @@ export class PkfareProvider implements BookingProvider {
         telCode: contact.phoneCountryCode,
         mobile: contact.phone,
       },
+      ...(ancillary.length ? { ancillary } : {}),
     };
 
-    const data = await this.#client.post<PkFlightData & { orderNum: string; pnr?: string }>('/json/preciseBooking_V8', {
-      booking,
-    });
+    const data = await this.#client.post<
+      PkFlightData & { orderNum: string; pnr?: string; ancillary?: PkPassengerAncillaries[] }
+    >('/json/preciseBooking_V8', { booking });
     const booked = data.solution ? toOffer(rawFor(data.solution, data), offer.passengers) : offer;
+    const trip = booked.itineraries.flatMap((it) => it.segments);
+    const ancillaries = (data.ancillary ?? []).flatMap((a) => {
+      const name = `${a.firstName} ${a.lastName}`;
+      return [
+        ...(a.ancillaries?.baggage ?? []).map((b) => bookedBag(b, name, trip)),
+        ...(a.ancillaries?.seat ?? []).map((seat) => bookedSeat(seat, name, trip)),
+      ];
+    });
     return {
       provider: this.name,
       id: data.orderNum,
@@ -569,6 +817,7 @@ export class PkfareProvider implements BookingProvider {
       itineraries: booked.itineraries,
       price: booked.price,
       ticketingDeadline: booked.lastTicketingDate,
+      ...(ancillaries.length ? { ancillaries } : {}),
       raw: data,
     };
   }
@@ -603,7 +852,7 @@ export class PkfareProvider implements BookingProvider {
 
   async getBooking(orderNum: string): Promise<Booking> {
     const data = await this.#client.post<{ originOrder?: PkOrder } & Partial<PkOrder>>('/json/orderDetail/V14', {
-      data: { orderNum, includeFields: 'passengers,journeys,solutions' },
+      data: { orderNum, includeFields: 'passengers,journeys,solutions,ancillary' },
     });
     // V12+ wraps the order in originOrder; older examples in the docs return it directly in data.
     const order = data?.originOrder ?? data ?? {};

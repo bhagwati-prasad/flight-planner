@@ -6,11 +6,14 @@
 //   getBooking   -> GET  /v1/booking/flight-orders/{id}
 //   cancel       -> DELETE /v1/booking/flight-orders/{id}
 //   getFareRules -> POST /v1/shopping/flight-offers/pricing?include=detailed-fare-rules
+//   getAncillaries -> POST /v1/shopping/flight-offers/pricing?include=bags (bags only; seats need SeatMap Display)
 // API specs: docs/amadeus-api/
 
-import { ProviderError } from '../../booking/errors.ts';
+import { ProviderError, ValidationError } from '../../booking/errors.ts';
 import { numberPassengers, type NumberedPassenger } from '../../booking/passengers.ts';
 import type {
+  AncillaryOption,
+  BookedAncillary,
   BookRequest,
   Booking,
   BookingProvider,
@@ -46,10 +49,34 @@ interface AmSegment {
   duration?: string;
 }
 
+interface AmBagAllowance {
+  quantity?: number;
+  weight?: number;
+  weightUnit?: string;
+}
+
 interface AmTravelerPricing {
   travelerId: string;
   travelerType: string;
-  fareDetailsBySegment?: Array<{ segmentId: string; cabin?: string; class?: string }>;
+  fareDetailsBySegment?: Array<{
+    segmentId: string;
+    cabin?: string;
+    class?: string;
+    additionalServices?: {
+      chargeableCheckedBags?: AmBagAllowance;
+      chargeableSeat?: { id?: string; number?: string };
+      chargeableSeatNumber?: string;
+    };
+  }>;
+}
+
+/** A bag option from pricing with include=bags. */
+interface AmBag extends AmBagAllowance {
+  name?: string;
+  price?: { amount?: string; currencyCode?: string };
+  bookableByItinerary?: boolean;
+  segmentIds?: string[];
+  travelerIds?: string[];
 }
 
 export interface AmFlightOffer {
@@ -84,7 +111,10 @@ interface AmPricingResponse {
     flightOffers?: AmFlightOffer[];
     bookingRequirements?: { travelerRequirements?: Array<{ documentRequired?: boolean }> };
   };
-  included?: { 'detailed-fare-rules'?: Record<string, AmDetailedFareRules> | AmDetailedFareRules[] };
+  included?: {
+    'detailed-fare-rules'?: Record<string, AmDetailedFareRules> | AmDetailedFareRules[];
+    bags?: Record<string, AmBag>;
+  };
 }
 
 interface AmFlightOrder {
@@ -263,6 +293,50 @@ function fareRulesOf(res: AmPricingResponse, requested: AmFlightOffer): FareRule
   return { provider: 'amadeus', penalties, texts, raw: res };
 }
 
+function bagDescription(bag: AmBagAllowance): string {
+  const weight = bag.weight ? `${bag.weight}${bag.weightUnit ?? 'KG'}` : '';
+  if (bag.quantity) return `${bag.quantity} extra checked bag${bag.quantity > 1 ? 's' : ''}${weight ? ` (${weight})` : ''}`;
+  return `Extra checked bag ${weight}`.trim();
+}
+
+/** included.bags -> one option per bag choice. */
+function bagOptions(res: AmPricingResponse, offer: AmFlightOffer): AncillaryOption[] {
+  const segmentIds = offer.itineraries.flatMap((it) => it.segments.map((s) => s.id));
+  return Object.entries(res.included?.bags ?? {}).map(([key, bag]) => ({
+    id: `bag-${key}`,
+    type: 'BAG' as const,
+    description: bagDescription(bag),
+    price: { amount: Number(bag.price?.amount ?? 0), currency: bag.price?.currencyCode ?? offer.price.currency },
+    segments: (bag.segmentIds ?? []).map((id) => segmentIds.indexOf(id) + 1).filter((n) => n > 0),
+    raw: { key, bag },
+  }));
+}
+
+/** Bags and seats already in an order, from each traveler's additionalServices. */
+function bookedExtras(order: AmFlightOrder, offer: AmFlightOffer): BookedAncillary[] {
+  const names = new Map((order.travelers ?? []).map((t) => [t.id, `${t.name?.firstName ?? ''} ${t.name?.lastName ?? ''}`.trim()]));
+  const segmentIds = offer.itineraries.flatMap((it) => it.segments.map((s) => s.id));
+  const extras = new Map<string, BookedAncillary>();
+  for (const tp of offer.travelerPricings ?? []) {
+    const passenger = names.get(tp.travelerId) || `Traveler ${tp.travelerId}`;
+    for (const fd of tp.fareDetailsBySegment ?? []) {
+      const position = segmentIds.indexOf(fd.segmentId) + 1;
+      const bags = fd.additionalServices?.chargeableCheckedBags;
+      if (bags) {
+        // The same bag on several segments is one item.
+        const description = bagDescription(bags);
+        const key = `${tp.travelerId}|BAG|${description}`;
+        const item = extras.get(key) ?? { passenger, type: 'BAG', description, segments: [] };
+        item.segments!.push(position);
+        extras.set(key, item);
+      }
+      const seat = fd.additionalServices?.chargeableSeat?.number ?? fd.additionalServices?.chargeableSeatNumber;
+      if (seat) extras.set(`${tp.travelerId}|SEAT|${fd.segmentId}`, { passenger, type: 'SEAT', description: `Seat ${seat}`, segments: [position] });
+    }
+  }
+  return [...extras.values()];
+}
+
 function orderToBooking(order: AmFlightOrder, raw: unknown): Booking {
   const offer = order.flightOffers?.[0];
   // The Amadeus record locator has originSystemCode "1A" (or "GDS"); others are airline records.
@@ -273,6 +347,7 @@ function orderToBooking(order: AmFlightOrder, raw: unknown): Booking {
   const tickets = (order.tickets ?? []).filter((t) => (t.documentType ?? 'ETICKET') === 'ETICKET');
   const issued = tickets.filter((t) => (t.documentStatus ?? 'ISSUED') === 'ISSUED');
   const typeOf = new Map((offer?.travelerPricings ?? []).map((tp) => [tp.travelerId, PASSENGER_TYPE[tp.travelerType] ?? 'ADT']));
+  const extras = offer ? bookedExtras(order, offer) : [];
 
   return {
     provider: 'amadeus',
@@ -290,6 +365,7 @@ function orderToBooking(order: AmFlightOrder, raw: unknown): Booking {
     itineraries: offer ? itinerariesOf(offer) : [],
     price: offer ? toOffer(offer).price : undefined,
     ticketingDeadline: order.ticketingAgreement?.dateTime ?? offer?.lastTicketingDate,
+    ...(extras.length ? { ancillaries: extras } : {}),
     raw,
   };
 }
@@ -367,17 +443,57 @@ export class AmadeusProvider implements BookingProvider {
     return fareRulesOf(res, offer.raw as AmFlightOffer);
   }
 
+  async getAncillaries(offer: PricedOffer): Promise<AncillaryOption[]> {
+    // Seats need the SeatMap Display API, which is not in docs/ yet: bags only for now.
+    const res = await this.#client.request<AmPricingResponse>({
+      method: 'POST',
+      path: '/v1/shopping/flight-offers/pricing?include=bags',
+      body: { data: { type: 'flight-offers-pricing', flightOffers: [offer.raw] } },
+    });
+    return bagOptions(res, offer.raw as AmFlightOffer);
+  }
+
   async book({ offer, passengers, contact }: BookRequest): Promise<Booking> {
-    const flightOffer = offer.raw as AmFlightOffer;
+    let flightOffer = structuredClone(offer.raw as AmFlightOffer);
     // Give each traveler id in the offer to the next passenger of the same type.
     const queues: Record<PassengerType, NumberedPassenger[]> = { ADT: [], CHD: [], INF: [] };
     for (const p of numberPassengers(passengers)) queues[p.type].push(p);
-    const travelers = (flightOffer.travelerPricings ?? []).map((tp) => {
+    const assigned = (flightOffer.travelerPricings ?? []).map((tp) => {
       const type = PASSENGER_TYPE[tp.travelerType] ?? 'ADT';
       const passenger = queues[type].shift();
       if (!passenger) throw new ProviderError(this.name, 'PASSENGER_MISMATCH', `No ${type} passenger for traveler ${tp.travelerId}`);
-      return toTraveler(tp.travelerId, passenger, contact);
+      return { travelerPricing: tp, passenger };
     });
+
+    // Chosen bags go into each traveler's fareDetailsBySegment, then the offer is priced again.
+    let hasBags = false;
+    for (const { travelerPricing, passenger } of assigned) {
+      for (const option of passenger.ancillaries ?? []) {
+        if (option.type !== 'BAG') continue; // getAncillaries offers bags only
+        const { bag } = option.raw as { bag: AmBag };
+        if (bag.travelerIds?.length && !bag.travelerIds.includes(travelerPricing.travelerId)) {
+          throw new ValidationError(`${option.description} is not offered for ${passenger.firstName} ${passenger.lastName}`);
+        }
+        const quantityOrWeight: AmBagAllowance =
+          bag.quantity !== undefined ? { quantity: bag.quantity } : { weight: bag.weight, weightUnit: bag.weightUnit };
+        for (const details of travelerPricing.fareDetailsBySegment ?? []) {
+          if (bag.segmentIds?.length && !bag.segmentIds.includes(details.segmentId)) continue;
+          details.additionalServices = { ...details.additionalServices, chargeableCheckedBags: quantityOrWeight };
+          hasBags = true;
+        }
+      }
+    }
+    if (hasBags) {
+      const repriced = await this.#client.request<AmPricingResponse>({
+        method: 'POST',
+        path: '/v1/shopping/flight-offers/pricing',
+        body: { data: { type: 'flight-offers-pricing', flightOffers: [flightOffer] } },
+      });
+      const confirmed = repriced.data?.flightOffers?.[0];
+      if (!confirmed) throw new ProviderError(this.name, 'NO_OFFER', 'Pricing with bags returned no flight offer', repriced);
+      flightOffer = confirmed;
+    }
+    const travelers = assigned.map(({ travelerPricing, passenger }) => toTraveler(travelerPricing.travelerId, passenger, contact));
 
     const res = await this.#client.request<{ data: AmFlightOrder }>({
       method: 'POST',

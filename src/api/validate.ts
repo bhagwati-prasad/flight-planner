@@ -3,6 +3,7 @@
 
 import { ValidationError } from '../booking/errors.ts';
 import type {
+  AncillaryOption,
   Cabin,
   Contact,
   Passenger,
@@ -103,8 +104,55 @@ export function parseOfferId(body: unknown): string {
   return offerId;
 }
 
-/** Checks passengers and contact against the priced offer being booked. */
-export function parseBookingDetails(body: unknown, offer: PricedOffer): { passengers: Passenger[]; contact: Contact } {
+/** Turns a passenger's ancillaryIds into the options loaded for the offer, one per journey (bags) or segment (seats). */
+function parseAncillaryIds(
+  value: unknown,
+  passenger: Passenger,
+  options: AncillaryOption[] | undefined,
+  where: string,
+  problems: Problems,
+): AncillaryOption[] | undefined {
+  if (value === undefined || (Array.isArray(value) && value.length === 0)) return undefined;
+  if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) {
+    problems.add(`${where}.ancillaryIds must be a list of option ids`);
+    return undefined;
+  }
+  if (passenger.type === 'INF') {
+    problems.add(`${where}: infants cannot have bags or seats`);
+    return undefined;
+  }
+  if (!options) {
+    problems.add(`${where}.ancillaryIds: load the extras for this offer first (POST /api/:provider/ancillaries)`);
+    return undefined;
+  }
+  const chosen: AncillaryOption[] = [];
+  const groups = new Set<string>();
+  for (const id of value as string[]) {
+    const option = options.find((o) => o.id === id);
+    if (!option) {
+      problems.add(`${where}.ancillaryIds: unknown option "${id}"`);
+      continue;
+    }
+    if (option.seat && !option.seat.available) problems.add(`${where}: seat ${option.seat.number} is taken`);
+    const group = `${option.type}:${option.segments.join(',')}`;
+    if (groups.has(group)) {
+      problems.add(`${where}: choose at most one ${option.type === 'BAG' ? 'bag option per journey' : 'seat per segment'}`);
+    }
+    groups.add(group);
+    chosen.push(option);
+  }
+  return chosen.length ? chosen : undefined;
+}
+
+/**
+ * Checks passengers and contact against the priced offer being booked.
+ * `ancillaries` are the bags and seats loaded for the offer, if any.
+ */
+export function parseBookingDetails(
+  body: unknown,
+  offer: PricedOffer,
+  ancillaries?: AncillaryOption[],
+): { passengers: Passenger[]; contact: Contact } {
   const problems = new Problems();
   const input = isObject(body) ? body : {};
   const rawPassengers: unknown[] = Array.isArray(input.passengers) ? input.passengers : [];
@@ -140,8 +188,16 @@ export function parseBookingDetails(body: unknown, offer: PricedOffer): { passen
     } else if (offer.documentRequired) {
       problems.add(`${where}.document is required: this offer needs passport details`);
     }
+
+    const chosen = parseAncillaryIds(p.ancillaryIds, passenger, ancillaries, where, problems);
+    if (chosen) passenger.ancillaries = chosen;
     return passenger;
   });
+
+  const seats = passengers.flatMap((p) => p.ancillaries ?? []).filter((o) => o.type === 'SEAT');
+  for (const seat of seats.filter((s, i) => seats.findIndex((other) => other.id === s.id) !== i)) {
+    problems.add(`seat ${seat.seat?.number ?? seat.id} is chosen for more than one passenger`);
+  }
 
   const wanted = offer.passengers;
   const got = {

@@ -52,6 +52,11 @@ export interface Itinerary {
   durationMinutes?: number;
 }
 
+export interface Money {
+  amount: number;
+  currency: string;
+}
+
 export interface Price {
   /** Total for all passengers, as the provider will charge it. */
   total: number;
@@ -100,6 +105,8 @@ export interface Passenger {
   /** 2-letter ISO country code. */
   nationality: string;
   document?: TravelDocument;
+  /** Bags and seats for this passenger, chosen from getAncillaries. Not for infants. */
+  ancillaries?: AncillaryOption[];
 }
 
 export interface Contact {
@@ -119,6 +126,33 @@ export interface BookRequest {
   offer: PricedOffer;
   passengers: Passenger[];
   contact: Contact;
+}
+
+/** A bag or seat that can be added to a passenger when booking. */
+export interface AncillaryOption {
+  /** Unique within the offer. The REST API takes it back in passengers[].ancillaryIds. */
+  id: string;
+  type: 'BAG' | 'SEAT';
+  /** e.g. "Checked bag 20KG" or "Seat 12A (window)". */
+  description: string;
+  price: Money;
+  /** Segment numbers (1-based, across the whole trip) it covers: a whole journey for bags, one segment for seats. */
+  segments: number[];
+  /** For SEAT options. */
+  seat?: { number: string; row: string; column: string; available: boolean; characteristics: string[] };
+  raw: unknown;
+}
+
+/** A bag or seat that is part of a booking. */
+export interface BookedAncillary {
+  /** Passenger name, "First Last". */
+  passenger: string;
+  type: 'BAG' | 'SEAT';
+  description: string;
+  segments?: number[];
+  price?: Money;
+  /** The provider's status for this item, when it has one. */
+  status?: string;
 }
 
 export type BookingStatus =
@@ -152,6 +186,8 @@ export interface Booking {
   price?: Price;
   /** Deadline to issue tickets before the booking is released. */
   ticketingDeadline?: string;
+  /** Bags and seats in the booking, when the provider reports them. */
+  ancillaries?: BookedAncillary[];
   raw: unknown;
 }
 
@@ -171,7 +207,7 @@ export interface PenaltyRule {
   /** false: not allowed. true: allowed, possibly for a fee. undefined: depends on the airline, or not stated. */
   allowed?: boolean;
   /** Fixed fee. With `maxFee` set it is only the maximum. */
-  fee?: { amount: number; currency: string };
+  fee?: Money;
   maxFee?: boolean;
   /** Fee as a percentage of the fare. */
   feePercent?: number;
@@ -225,4 +261,7 @@ export interface BookingProvider {
 
   /** Refund and change rules for a priced offer. */
   getFareRules?(offer: PricedOffer): Promise<FareRules>;
+
+  /** Bags and seats that can be added to a priced offer. Chosen ones go in BookRequest passengers[].ancillaries. */
+  getAncillaries?(offer: PricedOffer): Promise<AncillaryOption[]>;
 }

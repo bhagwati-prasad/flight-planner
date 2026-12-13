@@ -1,0 +1,135 @@
+{
+  "data": {
+    "flights": [
+      {
+        "flightId": "ef8caaf829406399310863e678196849",
+        "journeyTime": 450,
+        "lastTktTime": "2023-07-07 23:59:00",
+        "segmengtIds": [
+          "b8ea011c2f09f69cfe9311ceef3e3a5b",
+          "43ee963d98ef57314e55677c10b86ca0"
+        ],
+        "transferCount": 1
+      }
+    ],
+    "orderNum": 1014766841,
+    "pnr": "SQFTQJ",
+    "segments": [
+      {
+        "airline": "MU",
+        "arrival": "HKG",
+        "arrivalDate": 1499399400000,
+        "arrivalTerminal": "1",
+        "availabilityCount": 1,
+        "bookingCode": "B",
+        "cabinClass": "ECONOMY",
+        "codeShare": "N",
+        "departure": "PVG",
+        "departureDate": 1499391000000,
+        "departureTerminal": "1",
+        "equipment": "320",
+        "flightNum": "501",
+        "flightTime": 140,
+        "opFltAirline": "",
+        "segmentId": "43ee963d98ef57314e55677c10b86ca0",
+        "strArrivalDate": "2023-07-07",
+        "strArrivalTime": "11:50",
+        "strDepartureDate": "2023-07-07",
+        "strDepartureTime": "09:30"
+      },
+      {
+        "airline": "MU",
+        "arrival": "PVG",
+        "arrivalDate": 1499383200000,
+        "arrivalTerminal": "1",
+        "availabilityCount": 1,
+        "bookingCode": "R",
+        "cabinClass": "ECONOMY",
+        "codeShare": "Y",
+        "departure": "KUL",
+        "departureDate": 1499364600000,
+        "departureTerminal": "M",
+        "equipment": "738",
+        "flightNum": "9862",
+        "flightTime": 310,
+        "opFltAirline": "FM",
+        "opFltNo": "862",
+        "segmentId": "b8ea011c2f09f69cfe9311ceef3e3a5b",
+        "strArrivalDate": "2023-07-07",
+        "strArrivalTime": "07:20",
+        "strDepartureDate": "2023-07-07",
+        "strDepartureTime": "02:10"
+      }
+    ],
+    "solution": {
+      "adtFare": 1330,
+      "adtTax": 753,
+      "afterSaleRule": null,
+      "chdFare": 567,
+      "chdTax": 234.2,
+      "infFare": 218,
+      "infTax": 97.6,
+      "currency": "CNY",
+      "fareType": "PUBLIC",
+      "journeys": {
+        "journey_0": [
+          "ef8caaf829406399310863e678196849"
+        ]
+      },
+      "merchantFee": 2.08,
+      "platformServiceFee": 0,
+      "platingCarrier": "MU",
+      "qCharge": 0,
+      "solutionKey": "3aed0b90f0c04b5ea51ad01f3470f254",
+      "solutionId": "1",
+      "tktFee": 0
+    },
+    "ancillary": [
+      {
+        "ancillaries": {
+          "baggage": [
+            {
+              "ancillaryJourneys": [
+                {
+                  "airline": "MU",
+                  "arrival": "HKG",
+                  "arrivalDate": "2023-07-07",
+                  "arrivalTime": "11:50",
+                  "bookingCode": "B",
+                  "departure": "PVG",
+                  "departureDate": "2023-07-07",
+                  "departureTime": "09:30",
+                  "flightNum": "501"
+                },
+                {
+                  "airline": "MU",
+                  "arrival": "PVG",
+                  "arrivalDate": "2023-07-07",
+                  "arrivalTime": "07:20",
+                  "bookingCode": "R",
+                  "departure": "KUL",
+                  "departureDate": "2023-07-07",
+                  "departureTime": "02:10",
+                  "flightNum": "9862"
+                }
+              ],
+              "ancillaryId": "9b43ce6302e3ae8e130b94112f992771",
+              "ancillaryType": 1,
+              "baggageCurrency": "CNY",
+              "baggagePiece": 1,
+              "baggagePrice": 663,
+              "baggageWeight": "50KG",
+              "description": "extra 1 piece baggage",
+              "payBaggageType": 1
+            }
+          ]
+        },
+        "firstName": "Mary",
+        "lastName": "Jones",
+        "psgType": "ADT"
+      }
+    ]
+  },
+  "errorCode": "0",
+  "errorMsg": "ok"
+}

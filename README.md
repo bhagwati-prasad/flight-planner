@@ -4,7 +4,7 @@ A small Express app for testing the **PKFare** and **Amadeus** flight booking AP
 one shared booking interface. It has a web page that walks through the whole flow, and it
 shows every request sent to the provider and every response.
 
-Flow: **search → price → (fare rules) → book → issue ticket → view booking → cancel**
+Flow: **search → price → (fare rules, bags and seats) → book → issue ticket → view booking → cancel**
 
 The plan (epics and stories) is in [PLAN.md](PLAN.md). The provider API docs are in `docs/`.
 
@@ -66,6 +66,7 @@ interface BookingProvider {
 
   // optional: the API answers 501 for a provider without it
   getFareRules?(offer: PricedOffer): Promise<FareRules>;
+  getAncillaries?(offer: PricedOffer): Promise<AncillaryOption[]>;
 }
 ```
 
@@ -78,6 +79,7 @@ interface BookingProvider {
 | getBooking | OrderDetail V14 | Flight Order Management (GET) |
 | cancel | CancelOrder | Flight Order Management (DELETE) |
 | getFareRules | `miniRuleMap` from PrecisePricing, plus Penalty V4 text | Flight Offers Price with `include=detailed-fare-rules` |
+| getAncillaries | AncillaryPricing V7 (bags and seats); chosen ones go into PreciseBooking | Flight Offers Price with `include=bags` (bags only); chosen bags are priced again before the order |
 
 Every offer and booking keeps the provider's original payload in `raw`, so the next step sends
 exactly what the provider expects. Infants are paired with adults in order: the first infant
@@ -95,6 +97,7 @@ the provider requests made for that call, with secrets masked.
 | `POST /api/:provider/search` | `{ legs: [{ origin, destination, date }], passengers: { adults, children, infants }, cabin?, nonStop?, maxResults? }` |
 | `POST /api/:provider/price` | `{ offerId }` |
 | `POST /api/:provider/fare-rules` | `{ offerId }`, where `offerId` comes from `/price`. Returns `{ penalties, texts }`. |
+| `POST /api/:provider/ancillaries` | `{ offerId }`, where `offerId` comes from `/price`. Returns bag and seat options; book them with `passengers[].ancillaryIds`. |
 | `POST /api/:provider/bookings` | `{ offerId, passengers: [...], contact: {...} }`, where `offerId` comes from `/price` |
 | `GET /api/:provider/bookings/:id` | |
 | `POST /api/:provider/bookings/:id/ticket` | |

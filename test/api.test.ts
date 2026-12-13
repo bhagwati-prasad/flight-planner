@@ -223,6 +223,70 @@ describe('REST API', () => {
     assert.equal(rules.json.calls[0].url, 'mock://fare-rules');
   });
 
+  it('books with bags and seats chosen from the extras', async () => {
+    const search = await call('POST', '/mock/search', { ...oneWay, passengers: { adults: 2, children: 0, infants: 1 } });
+    const priced = await call('POST', '/mock/price', { offerId: search.json.data[0].id });
+    const offerId = priced.json.data.id;
+    const [adult, infant] = passengers;
+    const second = { ...adult, firstName: 'Emily', gender: 'F' };
+
+    // Extras must be loaded before they can be booked.
+    const early = await call('POST', '/mock/bookings', {
+      offerId,
+      passengers: [{ ...adult, ancillaryIds: ['bag-1-20'] }, second, infant],
+      contact,
+    });
+    assert.equal(early.status, 400);
+    assert.match(early.json.error.message, /load the extras for this offer first/);
+
+    const extras = await call('POST', '/mock/ancillaries', { offerId });
+    assert.equal(extras.status, 200);
+    const bags = extras.json.data.filter((o: any) => o.type === 'BAG');
+    const seats = extras.json.data.filter((o: any) => o.type === 'SEAT');
+    assert.equal(bags.length, 2);
+    assert.equal(seats.length, 24);
+    assert.deepEqual(seats.find((o: any) => o.id === 'seat-1-10C').seat.available, false);
+
+    const invalid = await call('POST', '/mock/bookings', {
+      offerId,
+      passengers: [
+        { ...adult, ancillaryIds: ['bag-1-20', 'bag-1-30', 'seat-1-10C', 'nope'] },
+        { ...second, ancillaryIds: ['seat-1-10A'] },
+        { ...infant, ancillaryIds: ['seat-1-10B'] },
+      ],
+      contact,
+    });
+    assert.equal(invalid.status, 400);
+    assert.deepEqual(invalid.json.error.details, [
+      'passengers[0]: choose at most one bag option per journey',
+      'passengers[0]: seat 10C is taken',
+      'passengers[0].ancillaryIds: unknown option "nope"',
+      'passengers[2]: infants cannot have bags or seats',
+    ]);
+
+    const sameSeat = await call('POST', '/mock/bookings', {
+      offerId,
+      passengers: [{ ...adult, ancillaryIds: ['seat-1-10A'] }, { ...second, ancillaryIds: ['seat-1-10A'] }, infant],
+      contact,
+    });
+    assert.deepEqual(sameSeat.json.error.details, ['seat 10A is chosen for more than one passenger']);
+
+    const booked = await call('POST', '/mock/bookings', {
+      offerId,
+      passengers: [{ ...adult, ancillaryIds: ['bag-1-20', 'seat-1-10A'] }, { ...second, ancillaryIds: ['seat-1-10B'] }, infant],
+      contact,
+    });
+    assert.equal(booked.status, 200);
+    assert.deepEqual(
+      booked.json.data.ancillaries.map((a: any) => [a.passenger, a.type, a.description, a.price.amount]),
+      [
+        ['James Walker', 'BAG', 'Checked bag 20KG', 30],
+        ['James Walker', 'SEAT', 'Seat 10A (window)', 12],
+        ['Emily Walker', 'SEAT', 'Seat 10B (middle)', 8],
+      ],
+    );
+  });
+
   it('answers 501 for a provider without fare rules', async () => {
     const mock = new MockProvider();
     const noRules: BookingProvider = {

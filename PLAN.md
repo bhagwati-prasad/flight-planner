@@ -167,14 +167,22 @@ Acceptance criteria:
 - PKFare: PKFare asks for Penalty V4 within 30 minutes of PrecisePricing, which matches the offer store's 30-minute expiry. Rules that repeat for several segments or passenger types are merged into one row.
 - Amadeus: `notApplicable: true` means not allowed, and `maxPenaltyAmount` is shown as "up to". The spec has no example with fare rules, so the tests build one from the documented schema.
 
-### FP-E8: Ancillaries: bags and seats (Later)
+### FP-E8: Ancillaries: bags and seats (Done, except Amadeus seats; not yet tested against the live providers)
 
 | Key | Story | Points | Status |
 | --- | --- | --- | --- |
-| FP-36 | Add optional `getAncillaries(offer)` and an `ancillaries` field on `BookRequest` to the interface. | 3 | Later |
-| FP-37 | PKFare: AncillaryPricing V7, and ancillaries inside PreciseBooking (`ancillaryAvailability` from pricing). | 5 | Later |
-| FP-38 | Amadeus: pricing with `include=bags`, Seatmap Display, and bags and seats in the order. The SeatMap spec is not in `docs/` yet. | 5 | Later |
-| FP-39 | UI: choose bags and seats per passenger before booking. | 3 | Later |
+| FP-36 | Add optional `getAncillaries(offer)` to the interface, with `AncillaryOption` (bag or seat, price, segments, seat details). Passengers carry their chosen `ancillaries`, and `Booking.ancillaries` lists booked extras. REST: `POST /api/:provider/ancillaries`, then `passengers[].ancillaryIds` when booking. The mock has bags and a small seat map. | 3 | Done |
+| FP-37 | PKFare: bags and seats from AncillaryPricing V7, sent with the passenger in PreciseBooking. Booked extras are read from the PreciseBooking response and from OrderDetail (`ancillaryItems`). | 5 | Done |
+| FP-38 | Amadeus bags: pricing with `include=bags`. Chosen bags go into each traveler's `fareDetailsBySegment[].additionalServices`, and the offer is priced again before the order is created. Booked bags and seats are read from the order. | 3 | Done |
+| FP-44 | Amadeus seats: needs the SeatMap Display API, whose spec is not in `docs/` yet. Add the spec, then map seat maps to `AncillaryOption` seats and send `chargeableSeat` in the order. | 5 | Later (needs the spec) |
+| FP-39 | UI: "Bags and seats" button. Each passenger except infants gets a dropdown per journey for bags and per segment for seats (free seats only), with a running total. The booking panel lists booked extras. | 3 | Done |
+
+Acceptance criteria:
+- Extras need a priced offer, and they must be loaded (`POST /ancillaries`) before they can be booked. They are kept with the offer for 30 minutes.
+- Booking checks the chosen ids: no extras for infants, at most one bag option per journey and one seat per segment for each passenger, no taken seats, and no seat chosen twice. Unknown ids are refused.
+- `Booking.price` stays the fare. Extras are listed separately with their own prices, because providers report them separately.
+- PKFare: AncillaryPricing must follow PrecisePricing within 30 minutes. The booking example names the key `ancillaryId` where pricing says `ancillaryKey`, so both are read.
+- Amadeus: a bag offered only to some travelers is refused for the others with a 400, before anything is sent. The spec has no example with bag options, so the tests build one from the documented schema.
 
 ### FP-E9: Void and refund (Later)
 

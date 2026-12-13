@@ -1,0 +1,518 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": [
+    {
+      "ancillaryType": 1,
+      "ancillary": {
+        "journeys": [
+          {
+            "airline": "FD",
+            "flightNum": "504",
+            "departure": "DMK",
+            "departureDate": "2024-12-30",
+            "departureTime": "15:30",
+            "arrival": "HKG",
+            "arrivalDate": "2024-12-30",
+            "arrivalTime": "19:15",
+            "bookingCode": "A",
+            "cabinClass": "ECONOMY"
+          }
+        ],
+        "ancillaries": {
+          "baggage": [
+            {
+              "ancillaryKey": "58ef0820cfb6dee57c3f89e6d4600be4",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "20KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 28.3,
+              "description": ""
+            },
+            {
+              "ancillaryKey": "393fa6969e30a692c190ee2d303a59c8",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "25KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 35.61,
+              "description": ""
+            },
+            {
+              "ancillaryKey": "742bcb8b01e37144a5f109cf2643b8fe",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "40KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 81.58,
+              "description": "1 bag must not exceed 32 kg"
+            },
+            {
+              "ancillaryKey": "1129247874c431bfe6f967ad4a797ef7",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "50KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 105.47,
+              "description": "1 bag must not exceed 32 kg"
+            },
+            {
+              "ancillaryKey": "88b4c663ed4a75d578a50cbd9e737f0c",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "60KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 131.28,
+              "description": "1 bag must not exceed 32 kg"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "ancillaryType": 1,
+      "ancillary": {
+        "journeys": [
+          {
+            "airline": "FD",
+            "flightNum": "501",
+            "departure": "HKG",
+            "departureDate": "2024-12-15",
+            "departureTime": "14:40",
+            "arrival": "DMK",
+            "arrivalDate": "2024-12-15",
+            "arrivalTime": "16:40",
+            "bookingCode": "Z",
+            "cabinClass": "ECONOMY"
+          }
+        ],
+        "ancillaries": {
+          "baggage": [
+            {
+              "ancillaryKey": "907d145eaa761e8361bbd820d9bfb755",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "20KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 32.99,
+              "description": ""
+            },
+            {
+              "ancillaryKey": "0f2e71c6e3aa1d950d2012ac06146211",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "25KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 41.69,
+              "description": ""
+            },
+            {
+              "ancillaryKey": "f03e7e584771f8fcbc9c72a86e4ab305",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "40KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 96.08,
+              "description": "1 bag must not exceed 32 kg"
+            },
+            {
+              "ancillaryKey": "894e81b1d1f3d88af28b704f8a0559a1",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "50KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 124.38,
+              "description": "1 bag must not exceed 32 kg"
+            },
+            {
+              "ancillaryKey": "67192268d63e1c8917f3a74620892fee",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": -1,
+              "baggageWeight": "60KG",
+              "baggageCurrency": "USD",
+              "baggagePrice": 155.3,
+              "description": "1 bag must not exceed 32 kg"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "ancillaryType": 2,
+      "ancillary": {
+        "journeys": [
+          {
+            "airline": "FD",
+            "flightNum": "501",
+            "departure": "HKG",
+            "departureDate": "2024-12-15",
+            "departureTime": "14:40",
+            "arrival": "DMK",
+            "arrivalDate": "2024-12-15",
+            "arrivalTime": "16:40",
+            "bookingCode": "Z",
+            "segmentKey": "f8d6cecf01a2ce41505bc374ecd9363c",
+            "cabinClass": "ECONOMY"
+          }
+        ],
+        "ancillaries": {
+          "seat": [
+            {
+              "segmentKey": "f8d6cecf01a2ce41505bc374ecd9363c",
+              "seatMaps": [
+                {
+                  "ancillaryKey": "c0614ffbed329c490efd66ded445b588",
+                  "ancillaryType": 2,
+                  "seatName": "1A",
+                  "column": "A",
+                  "row": "1",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "14.910",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "e4d6c3bf27bc379ed158600a3bd9cf49",
+                  "ancillaryType": 2,
+                  "seatName": "2A",
+                  "column": "A",
+                  "row": "2",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "12.700",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "fd5340b46398d07641404b47a856bbca",
+                  "ancillaryType": 2,
+                  "seatName": "3A",
+                  "column": "A",
+                  "row": "3",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "12.700",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "f48a8f23232d5325898696c5f5aa4386",
+                  "ancillaryType": 2,
+                  "seatName": "4A",
+                  "column": "A",
+                  "row": "4",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "12.700",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "e63dd437a735f01d225ff5b5ae7b04ec",
+                  "ancillaryType": 2,
+                  "seatName": "5A",
+                  "column": "A",
+                  "row": "5",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "12.700",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "48ccd68c7db205fa28c8b6ad1811f90a",
+                  "ancillaryType": 2,
+                  "seatName": "6A",
+                  "column": "A",
+                  "row": "6",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "6.350",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "2deda6e44c0e5a1de793ecd867bcc740",
+                  "ancillaryType": 2,
+                  "seatName": "7A",
+                  "column": "A",
+                  "row": "7",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "6.350",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "6725e1a22597cad8272e3e6ccc065e77",
+                  "ancillaryType": 2,
+                  "seatName": "8A",
+                  "column": "A",
+                  "row": "8",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "6.350",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "986ea0bccbd0b8a0db2f8f62ed221770",
+                  "ancillaryType": 2,
+                  "seatName": "9A",
+                  "column": "A",
+                  "row": "9",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "5.520",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "98a50cc822a554e55c0c46e12f516eca",
+                  "ancillaryType": 2,
+                  "seatName": "10A",
+                  "column": "A",
+                  "row": "10",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "5.520",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "5b98474990c16231e009e5feed057482",
+                  "ancillaryType": 2,
+                  "seatName": "12A",
+                  "column": "A",
+                  "row": "12",
+                  "deck": "1",
+                  "available": "False",
+                  "seatCurrency": "USD",
+                  "seatPrice": "14.080",
+                  "characteristics": [
+                    "exit row"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "ancillaryType": 2,
+      "ancillary": {
+        "journeys": [
+          {
+            "airline": "FD",
+            "flightNum": "504",
+            "departure": "DMK",
+            "departureDate": "2024-12-30",
+            "departureTime": "15:30",
+            "arrival": "HKG",
+            "arrivalDate": "2024-12-30",
+            "arrivalTime": "19:15",
+            "bookingCode": "A",
+            "segmentKey": "7220d98f4bc622f83be11e0cb78e736a",
+            "cabinClass": "ECONOMY"
+          }
+        ],
+        "ancillaries": {
+          "seat": [
+            {
+              "segmentKey": "7220d98f4bc622f83be11e0cb78e736a",
+              "seatMaps": [
+                {
+                  "ancillaryKey": "bf006e93febcd28fc12d95140c73c9c5",
+                  "ancillaryType": 2,
+                  "seatName": "1A",
+                  "column": "A",
+                  "row": "1",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "18.360",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "fc3e94aebdb4d48b053cb47831945ce2",
+                  "ancillaryType": 2,
+                  "seatName": "2A",
+                  "column": "A",
+                  "row": "2",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "18.770",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "3217d210b5d9102c08097f691d5acdc4",
+                  "ancillaryType": 2,
+                  "seatName": "3A",
+                  "column": "A",
+                  "row": "3",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "18.770",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "7c78a8c78ce3009e36a04758cf5468d8",
+                  "ancillaryType": 2,
+                  "seatName": "4A",
+                  "column": "A",
+                  "row": "4",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "18.770",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "584ef4bfe7eb99a04ac6b9aa4120335c",
+                  "ancillaryType": 2,
+                  "seatName": "5A",
+                  "column": "A",
+                  "row": "5",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "18.770",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "3ef9b7a2c154ca3f9c2597f939ae8b29",
+                  "ancillaryType": 2,
+                  "seatName": "6A",
+                  "column": "A",
+                  "row": "6",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "8.420",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "cecea0d8216985f157ea727991e88e29",
+                  "ancillaryType": 2,
+                  "seatName": "7A",
+                  "column": "A",
+                  "row": "7",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "8.420",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "f504305d83fbf000580c41844a76ed8f",
+                  "ancillaryType": 2,
+                  "seatName": "8A",
+                  "column": "A",
+                  "row": "8",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "8.420",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "09f725d56f2b66dbcb636784c14d94c1",
+                  "ancillaryType": 2,
+                  "seatName": "9A",
+                  "column": "A",
+                  "row": "9",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "7.040",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "8cd94df718dd2ebef099884aaa7840cb",
+                  "ancillaryType": 2,
+                  "seatName": "10A",
+                  "column": "A",
+                  "row": "10",
+                  "deck": "1",
+                  "available": "True",
+                  "seatCurrency": "USD",
+                  "seatPrice": "7.040",
+                  "characteristics": [
+                    "window"
+                  ]
+                },
+                {
+                  "ancillaryKey": "16cacbe0465c6b33377ac6f30fd22ce3",
+                  "ancillaryType": 2,
+                  "seatName": "12A",
+                  "column": "A",
+                  "row": "12",
+                  "deck": "1",
+                  "available": "False",
+                  "seatCurrency": "USD",
+                  "seatPrice": "18.770",
+                  "characteristics": [
+                    "exit row"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
