@@ -9,6 +9,8 @@ export interface RecordedRequest {
   /** Parsed JSON body (or the raw text for form bodies). */
   body: any;
   rawBody?: string;
+  /** Bodies sent as bytes (file uploads). */
+  rawBytes?: Buffer;
 }
 
 export interface FakeResponse {
@@ -37,6 +39,7 @@ export function fakeFetch(routes: Route[]) {
       headers: { ...(init.headers as Record<string, string>) },
       body,
       rawBody,
+      rawBytes: init.body instanceof Uint8Array ? Buffer.from(init.body) : undefined,
     };
     requests.push(req);
     const route = routes.find(([match]) => (typeof match === 'string' ? url.includes(match) : match.test(url)));

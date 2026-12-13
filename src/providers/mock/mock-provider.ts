@@ -4,7 +4,7 @@
 // them instead), and a refund quote is "still pricing" the first time it is asked for.
 
 import { randomInt } from 'node:crypto';
-import { ProviderError } from '../../booking/errors.ts';
+import { ProviderError, ValidationError } from '../../booking/errors.ts';
 import type {
   AfterSalesResult,
   AncillaryOption,
@@ -12,13 +12,17 @@ import type {
   Booking,
   BookingProvider,
   CancelResult,
+  DocumentFile,
   FareRules,
   Itinerary,
   Offer,
   PenaltyRule,
   PricedOffer,
   RefundQuote,
+  RefundRequest,
   SearchRequest,
+  UploadedDocument,
+  VoidRequest,
 } from '../../booking/types.ts';
 import { callLog } from '../../http.ts';
 
@@ -30,6 +34,7 @@ interface MockRaw {
 const CARRIERS = ['ZZ', 'ZY', 'ZX'];
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
+
 
 /** Adds minutes to a local "YYYY-MM-DDTHH:mm" time. */
 function addMinutes(local: string, minutes: number): string {
@@ -67,8 +72,11 @@ function record(operation: string, request: unknown, response: unknown) {
 export class MockProvider implements BookingProvider {
   readonly name = 'mock';
   readonly #bookings = new Map<string, Booking>();
-  /** Refund quote id -> booking id. */
-  readonly #quotes = new Map<string, string>();
+  readonly #quotes = new Map<string, { bookingId: string; request: RefundRequest }>();
+  /** Booking id -> "passenger:segment" pairs already voided or refunded. */
+  readonly #done = new Map<string, Set<string>>();
+  /** Uploaded document id -> file name. */
+  readonly #documents = new Map<string, string>();
 
   async search(request: SearchRequest): Promise<Offer[]> {
     const { adults, children, infants } = request.passengers;
@@ -285,75 +293,112 @@ export class MockProvider implements BookingProvider {
     return { provider: this.name, id: bookingId, status: 'cancelled', raw: { status: booking.providerStatus } };
   }
 
-  async voidTicket(bookingId: string): Promise<AfterSalesResult> {
+  async voidTicket(bookingId: string, request: VoidRequest = {}): Promise<AfterSalesResult> {
     const booking = this.#findTicketed(bookingId, 'voided');
+    const chosen = this.#choose(booking, request.passengers);
     const orderId = `VOID${randomDigits(8)}`;
-    booking.status = 'cancelled';
-    booking.providerStatus = 'VOIDED';
-    booking.afterSales = [...(booking.afterSales ?? []), { type: 'VOID', id: orderId, status: 'VOIDED', createdTime: utcTime() }];
+    // Voided passengers lose their tickets; the booking is cancelled once nobody is left.
+    for (const n of chosen.passengers) booking.passengers[n - 1].ticketNumbers = [];
+    if (this.#markDone(booking, chosen.pairs)) {
+      booking.status = 'cancelled';
+      booking.providerStatus = 'VOIDED';
+    }
+    booking.afterSales = [
+      ...(booking.afterSales ?? []),
+      { type: 'VOID', id: orderId, status: 'VOIDED', createdTime: utcTime(), passengers: chosen.names },
+    ];
     const result: AfterSalesResult = {
       provider: this.name,
       bookingId,
       type: 'VOID',
       orderId,
       status: 'VOIDED',
-      refundAmount: booking.price && { amount: booking.price.total, currency: booking.price.currency },
-      raw: { orderId },
+      refundAmount: this.#amounts(booking, chosen.share, { type: 'INVOLUNTARY' }, 0).refund, // a void pays it all back
+      raw: { orderId, passengers: chosen.passengers },
     };
-    record('void', { bookingId }, { orderId, status: 'VOIDED' });
+    record('void', { bookingId, ...request }, { orderId, status: 'VOIDED' });
     return result;
   }
 
-  async quoteRefund(bookingId: string, quoteId?: string): Promise<RefundQuote> {
-    const booking = this.#findTicketed(bookingId, 'refunded');
-    // Like PKFare, the first answer is "still pricing"; asking again with the quote id gives the amount.
-    if (!quoteId) {
-      const id = `RQ${randomDigits(8)}`;
-      this.#quotes.set(id, bookingId);
-      record('refund-quote', { bookingId }, { quoteId: id, status: 'PRICING' });
-      return { provider: this.name, bookingId, quoteId: id, ready: false, status: 'PRICING', documentsRequired: false, raw: { quoteId: id } };
+  async quoteRefund(bookingId: string, request: RefundRequest = {}): Promise<RefundQuote> {
+    // Like PKFare, a new quote is "still pricing"; asking again with its quote id gives the amount.
+    if (request.quoteId) {
+      const quote = this.#quote(request.quoteId, bookingId);
+      const booking = this.#find(bookingId);
+      const chosen = this.#choose(booking, quote.request.passengers, quote.request.segments, false);
+      const { refund, penalty } = this.#amounts(booking, chosen.share, quote.request, chosen.passengers.length);
+      const priced: RefundQuote = {
+        provider: this.name,
+        bookingId,
+        quoteId: request.quoteId,
+        ready: true,
+        status: 'PRICED',
+        refundAmount: refund,
+        nonRefundable: penalty,
+        refundMethod: 'Original form of payment',
+        documentsRequired: quote.request.type === 'INVOLUNTARY' && !quote.request.documentIds?.length,
+        confirmBy: utcTime(2),
+        raw: { quoteId: request.quoteId, request: quote.request },
+      };
+      record('refund-quote', { bookingId, quoteId: request.quoteId }, { status: 'PRICED', refund });
+      return priced;
     }
-    this.#checkQuote(quoteId, bookingId);
-    const currency = booking.price?.currency ?? 'USD';
-    const total = booking.price?.total ?? 0;
-    const penalty = Math.min(total, 100);
-    const quote: RefundQuote = {
+    const booking = this.#findTicketed(bookingId, 'refunded');
+    this.#choose(booking, request.passengers, request.segments);
+    const quoteId = `RQ${randomDigits(8)}`;
+    this.#quotes.set(quoteId, { bookingId, request });
+    record('refund-quote', { bookingId, ...request }, { quoteId, status: 'PRICING' });
+    return {
       provider: this.name,
       bookingId,
       quoteId,
-      ready: true,
-      status: 'PRICED',
-      refundAmount: { amount: round2(total - penalty), currency },
-      nonRefundable: { amount: penalty, currency },
-      refundMethod: 'Original form of payment',
-      documentsRequired: false,
-      confirmBy: utcTime(2),
+      ready: false,
+      status: 'PRICING',
+      documentsRequired: request.type === 'INVOLUNTARY' && !request.documentIds?.length,
       raw: { quoteId },
     };
-    record('refund-quote', { bookingId, quoteId }, { status: 'PRICED', refund: quote.refundAmount });
-    return quote;
   }
 
-  async refund(bookingId: string, quoteId?: string): Promise<AfterSalesResult> {
+  async refund(bookingId: string, request: RefundRequest = {}): Promise<AfterSalesResult> {
     const booking = this.#findTicketed(bookingId, 'refunded');
-    if (quoteId) this.#checkQuote(quoteId, bookingId);
+    // At a quote, the refund covers what the quote covered, with any documents added since.
+    const quoted = request.quoteId ? this.#quote(request.quoteId, bookingId).request : undefined;
+    const asked: RefundRequest = quoted ? { ...quoted, documentIds: request.documentIds ?? quoted.documentIds } : request;
+    if (asked.type === 'INVOLUNTARY' && !asked.documentIds?.length) {
+      throw new ProviderError(this.name, 'DOCUMENTS_REQUIRED', 'An involuntary refund needs supporting documents. Upload them first.');
+    }
+    const unknown = (asked.documentIds ?? []).find((id) => !this.#documents.has(id));
+    if (unknown) throw new ProviderError(this.name, 'DOCUMENT_NOT_FOUND', `No uploaded document ${unknown}`);
+
+    const chosen = this.#choose(booking, asked.passengers, asked.segments);
     const orderId = `REFUND${randomDigits(8)}`;
-    // As with real providers, the booking cannot be used once a refund is requested.
-    booking.status = 'other';
-    booking.providerStatus = 'REFUND_REQUESTED';
-    booking.afterSales = [...(booking.afterSales ?? []), { type: 'REFUND', id: orderId, status: 'UNDER_REVIEW', createdTime: utcTime() }];
-    const total = booking.price?.total ?? 0;
+    // As with real providers, refunded tickets cannot be used again; once all are refunded, neither can the booking.
+    if (this.#markDone(booking, chosen.pairs)) {
+      booking.status = 'other';
+      booking.providerStatus = 'REFUND_REQUESTED';
+    }
+    booking.afterSales = [
+      ...(booking.afterSales ?? []),
+      { type: 'REFUND', id: orderId, status: 'UNDER_REVIEW', createdTime: utcTime(), passengers: chosen.names },
+    ];
     const result: AfterSalesResult = {
       provider: this.name,
       bookingId,
       type: 'REFUND',
       orderId,
       status: 'UNDER_REVIEW',
-      refundAmount: { amount: round2(total - Math.min(total, 100)), currency: booking.price?.currency ?? 'USD' },
-      raw: { orderId, quoteId },
+      refundAmount: this.#amounts(booking, chosen.share, asked, chosen.passengers.length).refund,
+      raw: { orderId, request: asked },
     };
-    record('refund', { bookingId, quoteId }, { orderId, status: 'UNDER_REVIEW' });
+    record('refund', { bookingId, ...request }, { orderId, status: 'UNDER_REVIEW' });
     return result;
+  }
+
+  async uploadDocument(file: DocumentFile): Promise<UploadedDocument> {
+    const id = `DOC${randomDigits(8)}`;
+    this.#documents.set(id, file.name);
+    record('upload-document', { name: file.name, type: file.type, bytes: file.data.length }, { id });
+    return { id, name: file.name, raw: { id, type: file.type, bytes: file.data.length } };
   }
 
   #findTicketed(bookingId: string, action: string): Booking {
@@ -364,10 +409,58 @@ export class MockProvider implements BookingProvider {
     return booking;
   }
 
-  #checkQuote(quoteId: string, bookingId: string) {
-    if (this.#quotes.get(quoteId) !== bookingId) {
+  #quote(quoteId: string, bookingId: string) {
+    const quote = this.#quotes.get(quoteId);
+    if (quote?.bookingId !== bookingId) {
       throw new ProviderError(this.name, 'QUOTE_NOT_FOUND', `No refund quote ${quoteId} for booking ${bookingId}`);
     }
+    return quote;
+  }
+
+  /**
+   * The passenger and segment numbers asked for (all when none are listed), checked against
+   * the booking and, unless `checkDone` is false, against what was already voided or refunded.
+   */
+  #choose(booking: Booking, passengers?: number[], segments?: number[], checkDone = true) {
+    const passengerCount = booking.passengers.length;
+    const segmentCount = booking.itineraries.flatMap((it) => it.segments).length;
+    for (const n of passengers ?? []) {
+      if (n > passengerCount) throw new ValidationError(`passenger ${n} does not exist: the booking has ${passengerCount}`);
+    }
+    for (const n of segments ?? []) {
+      if (n > segmentCount) throw new ValidationError(`segment ${n} does not exist: the booking has ${segmentCount}`);
+    }
+    const chosenPassengers = passengers?.length ? passengers : booking.passengers.map((_, i) => i + 1);
+    const chosenSegments = segments?.length ? segments : Array.from({ length: segmentCount }, (_, i) => i + 1);
+    const pairs = chosenPassengers.flatMap((p) => chosenSegments.map((s) => `${p}:${s}`));
+    const done = this.#done.get(booking.id) ?? new Set<string>();
+    const again = checkDone ? pairs.find((pair) => done.has(pair)) : undefined;
+    if (again) {
+      const [p, s] = again.split(':');
+      throw new ProviderError(this.name, 'ALREADY_DONE', `Passenger ${p} on segment ${s} was already voided or refunded`);
+    }
+    return {
+      passengers: chosenPassengers,
+      pairs,
+      share: pairs.length / (passengerCount * segmentCount),
+      names: chosenPassengers.map((n) => `${booking.passengers[n - 1].firstName} ${booking.passengers[n - 1].lastName}`),
+    };
+  }
+
+  /** Records passenger/segment pairs as voided or refunded; true once every pair is. */
+  #markDone(booking: Booking, pairs: string[]): boolean {
+    const done = this.#done.get(booking.id) ?? new Set<string>();
+    for (const pair of pairs) done.add(pair);
+    this.#done.set(booking.id, done);
+    return done.size === booking.passengers.length * booking.itineraries.flatMap((it) => it.segments).length;
+  }
+
+  /** Share of the price; a voluntary refund keeps up to 100 per passenger as a penalty. */
+  #amounts(booking: Booking, share: number, request: RefundRequest, passengers: number) {
+    const currency = booking.price?.currency ?? 'USD';
+    const value = round2((booking.price?.total ?? 0) * share);
+    const penalty = request.type === 'INVOLUNTARY' ? 0 : Math.min(value, 100 * passengers);
+    return { refund: { amount: round2(value - penalty), currency }, penalty: { amount: penalty, currency } };
   }
 
   #find(bookingId: string): Booking {

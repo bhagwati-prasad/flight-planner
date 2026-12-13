@@ -5,6 +5,10 @@ import { ValidationError } from '../booking/errors.ts';
 import type {
   AncillaryOption,
   Cabin,
+  DocumentFile,
+  RefundReason,
+  RefundRequest,
+  VoidRequest,
   Contact,
   Passenger,
   PassengerCounts,
@@ -104,12 +108,97 @@ export function parseOfferId(body: unknown): string {
   return offerId;
 }
 
-/** Optional quoteId from a refund quote. */
-export function parseQuoteId(body: unknown): string | undefined {
-  if (!isObject(body) || body.quoteId === undefined || body.quoteId === '') return undefined;
-  if (typeof body.quoteId !== 'string') throw new ValidationError('quoteId must be a string');
-  return body.quoteId.trim() || undefined;
+const REFUND_REASONS: RefundReason[] = ['PERSONAL', 'ILLNESS', 'SCHEDULE_CHANGE', 'CRISIS', 'VISA_REFUSAL'];
+
+/** Optional list of 1-based numbers, e.g. passengers: [1, 3]. Empty means "all". */
+function numberList(value: unknown, field: string, problems: Problems): number[] | undefined {
+  if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) return undefined;
+  if (!Array.isArray(value) || value.some((n) => !Number.isInteger(n) || n < 1)) {
+    problems.add(`${field} must be a list of numbers starting from 1`);
+    return undefined;
+  }
+  if (new Set(value).size !== value.length) problems.add(`${field} lists a number twice`);
+  return [...value].sort((a, b) => a - b);
 }
+
+function optionalText(value: unknown, field: string, problems: Problems): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string') {
+    problems.add(`${field} must be a string`);
+    return undefined;
+  }
+  return value.trim() || undefined;
+}
+
+export function parseVoidRequest(body: unknown): VoidRequest {
+  const problems = new Problems();
+  const passengers = numberList(isObject(body) ? body.passengers : undefined, 'passengers', problems);
+  problems.throwIfAny();
+  return passengers ? { passengers } : {};
+}
+
+/** Refund quote and refund bodies. Defaults: everyone, every segment, voluntary, personal reason. */
+export function parseRefundRequest(body: unknown): RefundRequest {
+  const problems = new Problems();
+  const input = isObject(body) ? body : {};
+  const request: RefundRequest = {};
+
+  const passengers = numberList(input.passengers, 'passengers', problems);
+  if (passengers) request.passengers = passengers;
+  const segments = numberList(input.segments, 'segments', problems);
+  if (segments) request.segments = segments;
+
+  const type = input.type ?? 'VOLUNTARY';
+  if (type !== 'VOLUNTARY' && type !== 'INVOLUNTARY') problems.add('type must be VOLUNTARY or INVOLUNTARY');
+  request.type = type;
+  const reason = input.reason ?? (type === 'VOLUNTARY' ? 'PERSONAL' : undefined);
+  if (reason === undefined) problems.add(`reason is required for an involuntary refund: one of ${REFUND_REASONS.slice(1).join(', ')}`);
+  else if (!REFUND_REASONS.includes(reason)) problems.add(`reason must be one of ${REFUND_REASONS.join(', ')}`);
+  else if (type === 'INVOLUNTARY' && reason === 'PERSONAL') problems.add('a personal reason makes it a voluntary refund');
+  else request.reason = reason;
+
+  if (input.documentIds !== undefined) {
+    if (!Array.isArray(input.documentIds) || input.documentIds.some((id) => typeof id !== 'string' || !id.trim())) {
+      problems.add('documentIds must be a list of document ids');
+    } else if (input.documentIds.length) {
+      request.documentIds = input.documentIds.map((id: string) => id.trim());
+    }
+  }
+  if (input.pnrCancelled !== undefined) {
+    if (typeof input.pnrCancelled !== 'boolean') problems.add('pnrCancelled must be true or false');
+    else if (input.pnrCancelled) request.pnrCancelled = true;
+  }
+  const quoteId = optionalText(input.quoteId, 'quoteId', problems);
+  if (quoteId) request.quoteId = quoteId;
+
+  problems.throwIfAny();
+  return request;
+}
+
+/** A document upload: the raw file in the body, its name (and optionally MIME type) in the query. */
+export function parseDocumentFile(body: unknown, query: Record<string, unknown>): DocumentFile {
+  const problems = new Problems();
+  const name = typeof query.name === 'string' ? query.name.trim() : '';
+  if (!name) problems.add('name is required in the query, e.g. ?name=passport.pdf');
+  if (!(body instanceof Buffer) || body.length === 0) {
+    problems.add('send the file as the request body with Content-Type: application/octet-stream');
+  }
+  const type =
+    (typeof query.type === 'string' && query.type.trim()) || MIME_TYPES[name.split('.').pop()!.toLowerCase()] || 'application/octet-stream';
+  // The type ends up in a multipart header, so only a plain MIME type is accepted.
+  if (!/^[\w.+-]+\/[\w.+-]+$/.test(type)) problems.add('type must be a MIME type such as application/pdf');
+  problems.throwIfAny();
+  return { name, type, data: new Uint8Array(body as Buffer) };
+}
+
+const MIME_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  txt: 'text/plain',
+};
 
 /** Turns a passenger's ancillaryIds into the options loaded for the offer, one per journey (bags) or segment (seats). */
 function parseAncillaryIds(

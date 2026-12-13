@@ -117,3 +117,5 @@ td.allowed.depends { color: var(--warn); font-weight: 600; }
 .extras { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .extras.grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 #extras-summary { margin-top: 8px; }
+.rules > .grid { align-items: start; margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.rules fieldset { margin: 0; display: grid; gap: 6px; align-content: start; }

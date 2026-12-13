@@ -179,6 +179,8 @@ export interface AfterSalesOrder {
   /** The provider's status, e.g. "REFD_PRC". */
   status?: string;
   createdTime?: string;
+  /** Who it covers, "First Last", when the provider says. */
+  passengers?: string[];
 }
 
 export interface Booking {
@@ -210,7 +212,51 @@ export interface CancelResult {
   raw: unknown;
 }
 
-/** What a voluntary refund of the whole booking would pay back. */
+export type RefundReason = 'PERSONAL' | 'ILLNESS' | 'SCHEDULE_CHANGE' | 'CRISIS' | 'VISA_REFUSAL';
+
+/** What to void. Every passenger, unless some are listed. */
+export interface VoidRequest {
+  /** Passenger numbers: 1-based positions in Booking.passengers. */
+  passengers?: number[];
+}
+
+/** What to refund, and why. Every passenger and segment, unless some are listed. */
+export interface RefundRequest {
+  /** Passenger numbers: 1-based positions in Booking.passengers. */
+  passengers?: number[];
+  /** Segment numbers: 1-based positions across Booking.itineraries. */
+  segments?: number[];
+  /** VOLUNTARY (default) or INVOLUNTARY, e.g. after a schedule change or for illness. */
+  type?: 'VOLUNTARY' | 'INVOLUNTARY';
+  /** Default PERSONAL, which is only for voluntary refunds. */
+  reason?: RefundReason;
+  /** Ids from uploadDocument, e.g. a medical certificate or passport copy. */
+  documentIds?: string[];
+  /** True when the airline already cancelled the PNR before departure. */
+  pnrCancelled?: boolean;
+  /**
+   * An earlier quote: quoteRefund checks it again (other fields are ignored), refund
+   * refunds at it.
+   */
+  quoteId?: string;
+}
+
+/** A file to send with an after-sales request. */
+export interface DocumentFile {
+  name: string;
+  /** MIME type, e.g. "application/pdf". */
+  type: string;
+  data: Uint8Array;
+}
+
+export interface UploadedDocument {
+  /** Pass it in RefundRequest.documentIds. */
+  id: string;
+  name: string;
+  raw: unknown;
+}
+
+/** What a refund would pay back. */
 export interface RefundQuote {
   provider: string;
   bookingId: string;
@@ -310,12 +356,15 @@ export interface BookingProvider {
   /** Bags and seats that can be added to a priced offer. Chosen ones go in BookRequest passengers[].ancillaries. */
   getAncillaries?(offer: PricedOffer): Promise<AncillaryOption[]>;
 
-  /** Void all tickets of the booking. Airlines usually allow this only on the day of ticketing. */
-  voidTicket?(bookingId: string): Promise<AfterSalesResult>;
+  /** Void tickets: every passenger's, or those listed. Airlines usually allow this only on the day of ticketing. */
+  voidTicket?(bookingId: string, request?: VoidRequest): Promise<AfterSalesResult>;
 
-  /** Quote a voluntary refund of the whole booking. With quoteId, check an earlier quote that was not ready. */
-  quoteRefund?(bookingId: string, quoteId?: string): Promise<RefundQuote>;
+  /** Quote a refund (the whole booking, voluntary, unless the request says otherwise). With quoteId, check that quote again. */
+  quoteRefund?(bookingId: string, request?: RefundRequest): Promise<RefundQuote>;
 
-  /** Request a voluntary refund of the whole booking, at a quote if one is given. */
-  refund?(bookingId: string, quoteId?: string): Promise<AfterSalesResult>;
+  /** Request a refund, at a quote if the request has one. */
+  refund?(bookingId: string, request?: RefundRequest): Promise<AfterSalesResult>;
+
+  /** Upload a supporting document for a refund. */
+  uploadDocument?(file: DocumentFile): Promise<UploadedDocument>;
 }

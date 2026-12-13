@@ -2,13 +2,20 @@
 // Responses are { data, calls } on success and { error, calls } on failure, where
 // `calls` lists the requests this app made to the provider.
 
-import { Router, type Request, type Response } from 'express';
+import express, { Router, type Request, type Response } from 'express';
 import { AppError, NotConfiguredError, NotFoundError, NotSupportedError, ValidationError } from '../booking/errors.ts';
 import type { BookingProvider, Offer, PricedOffer, Price } from '../booking/types.ts';
 import { callLog, type ProviderCall } from '../http.ts';
 import type { ProviderEntry } from '../providers/index.ts';
 import { OfferStore } from './offer-store.ts';
-import { parseBookingDetails, parseOfferId, parseQuoteId, parseSearchRequest } from './validate.ts';
+import {
+  parseBookingDetails,
+  parseDocumentFile,
+  parseOfferId,
+  parseRefundRequest,
+  parseSearchRequest,
+  parseVoidRequest,
+} from './validate.ts';
 
 export function sendError(res: Response, err: unknown, calls: ProviderCall[] = []) {
   if (err instanceof AppError) {
@@ -138,7 +145,7 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
     '/:provider/bookings/:id/void',
     handle((provider, req) => {
       if (!provider.voidTicket) throw new NotSupportedError(provider.name, 'voiding tickets');
-      return provider.voidTicket(String(req.params.id));
+      return provider.voidTicket(String(req.params.id), parseVoidRequest(req.body));
     }),
   );
 
@@ -146,7 +153,7 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
     '/:provider/bookings/:id/refund-quote',
     handle((provider, req) => {
       if (!provider.quoteRefund) throw new NotSupportedError(provider.name, 'refunds');
-      return provider.quoteRefund(String(req.params.id), parseQuoteId(req.body));
+      return provider.quoteRefund(String(req.params.id), parseRefundRequest(req.body));
     }),
   );
 
@@ -154,7 +161,17 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
     '/:provider/bookings/:id/refund',
     handle((provider, req) => {
       if (!provider.refund) throw new NotSupportedError(provider.name, 'refunds');
-      return provider.refund(String(req.params.id), parseQuoteId(req.body));
+      return provider.refund(String(req.params.id), parseRefundRequest(req.body));
+    }),
+  );
+
+  // The file itself is the body (Content-Type: application/octet-stream), ?name=passport.pdf
+  router.post(
+    '/:provider/documents',
+    express.raw({ type: 'application/octet-stream', limit: '5mb' }),
+    handle((provider, req) => {
+      if (!provider.uploadDocument) throw new NotSupportedError(provider.name, 'document uploads');
+      return provider.uploadDocument(parseDocumentFile(req.body, req.query));
     }),
   );
 

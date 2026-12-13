@@ -15,6 +15,7 @@ const providerFetch = fakeFetch([
   ['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })],
   ['/v1/security/oauth2/token', () => ({ body: { access_token: 'secret-token', expires_in: 1799 } })],
   ['/v2/shopping/flight-offers', () => ({ body: fixture('amadeus/search.json') })],
+  ['/json/uploadAttachmentFile', () => ({ body: fixture('pkfare/upload.json') })],
 ]);
 const env = {
   PKFARE_PARTNER_ID: 'PARTNER',
@@ -33,6 +34,11 @@ before(async () => {
 });
 
 after(() => server.close());
+
+async function upload(path: string, bytes: Buffer<ArrayBuffer>, contentType = 'application/octet-stream') {
+  const res = await fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': contentType }, body: bytes });
+  return { status: res.status, json: (await res.json()) as any };
+}
 
 async function call(method: string, path: string, body?: unknown) {
   const res = await fetch(`${base}${path}`, {
@@ -287,13 +293,14 @@ describe('REST API', () => {
     );
   });
 
-  /** A held booking with one adult; ticketed unless asked not to. */
-  async function mockBooking(ticketed = true) {
-    const search = await call('POST', '/mock/search', { ...oneWay, passengers: { adults: 1 } });
+  /** A booking on the mock's one-stop offer (2 segments); ticketed unless asked not to. */
+  async function mockBooking(ticketed = true, adults = 1) {
+    const search = await call('POST', '/mock/search', { ...oneWay, passengers: { adults } });
     const priced = await call('POST', '/mock/price', { offerId: search.json.data[1].id });
+    const people = [{ ...passengers[0], document: undefined }, { ...passengers[0], firstName: 'Emily', gender: 'F', document: undefined }];
     const booked = await call('POST', '/mock/bookings', {
       offerId: priced.json.data.id,
-      passengers: [{ ...passengers[0], document: undefined }],
+      passengers: people.slice(0, adults),
       contact,
     });
     const id = booked.json.data.id;
@@ -348,6 +355,115 @@ describe('REST API', () => {
     );
     const again = await call('POST', `/mock/bookings/${id}/refund`);
     assert.equal(again.json.error.code, 'NOT_TICKETED');
+  });
+
+  it('checks refund and void requests', async () => {
+    const { id } = await mockBooking();
+    const bad = await call('POST', `/mock/bookings/${id}/refund-quote`, {
+      passengers: [0],
+      segments: ['a'],
+      type: 'INVOLUNTARY',
+      reason: 'PERSONAL',
+      documentIds: [''],
+      pnrCancelled: 'yes',
+    });
+    assert.equal(bad.status, 400);
+    assert.deepEqual(bad.json.error.details, [
+      'passengers must be a list of numbers starting from 1',
+      'segments must be a list of numbers starting from 1',
+      'a personal reason makes it a voluntary refund',
+      'documentIds must be a list of document ids',
+      'pnrCancelled must be true or false',
+    ]);
+    const noReason = await call('POST', `/mock/bookings/${id}/refund`, { type: 'INVOLUNTARY' });
+    assert.match(noReason.json.error.message, /reason is required for an involuntary refund/);
+    const twice = await call('POST', `/mock/bookings/${id}/void`, { passengers: [1, 1] });
+    assert.deepEqual(twice.json.error.details, ['passengers lists a number twice']);
+    const missing = await call('POST', `/mock/bookings/${id}/refund-quote`, { passengers: [2] });
+    assert.equal(missing.status, 400);
+    assert.equal(missing.json.error.message, 'passenger 2 does not exist: the booking has 1');
+  });
+
+  it('refunds part of a booking, then the rest', async () => {
+    const { id, total } = await mockBooking(true, 2); // 2 passengers x 2 segments
+
+    // Passenger 1 on segment 1: a quarter of the price, less the 100 penalty
+    const quote = await call('POST', `/mock/bookings/${id}/refund-quote`, { passengers: [1], segments: [1] });
+    const priced = await call('POST', `/mock/bookings/${id}/refund-quote`, { quoteId: quote.json.data.quoteId });
+    assert.deepEqual(priced.json.data.refundAmount, { amount: Math.max(0, total / 4 - 100), currency: 'USD' });
+
+    const first = await call('POST', `/mock/bookings/${id}/refund`, { quoteId: quote.json.data.quoteId });
+    assert.equal(first.status, 200);
+    let read = await call('GET', `/mock/bookings/${id}`);
+    assert.equal(read.json.data.status, 'ticketed'); // the rest can still fly
+    assert.deepEqual(read.json.data.afterSales.at(-1).passengers, ['James Walker']);
+
+    const again = await call('POST', `/mock/bookings/${id}/refund`, { passengers: [1] });
+    assert.equal(again.json.error.code, 'ALREADY_DONE');
+    assert.match(again.json.error.message, /Passenger 1 on segment 1 was already voided or refunded/);
+
+    await call('POST', `/mock/bookings/${id}/refund`, { passengers: [1], segments: [2] });
+    await call('POST', `/mock/bookings/${id}/refund`, { passengers: [2] });
+    read = await call('GET', `/mock/bookings/${id}`);
+    assert.equal(read.json.data.status, 'other'); // everything refunded
+    assert.equal(read.json.data.afterSales.length, 3);
+  });
+
+  it('needs documents for an involuntary refund, and pays it back in full', async () => {
+    const { id, total } = await mockBooking();
+    const request = { type: 'INVOLUNTARY', reason: 'ILLNESS' };
+    const quote = await call('POST', `/mock/bookings/${id}/refund-quote`, request);
+    assert.equal(quote.json.data.documentsRequired, true);
+
+    const without = await call('POST', `/mock/bookings/${id}/refund`, request);
+    assert.equal(without.json.error.code, 'DOCUMENTS_REQUIRED');
+
+    const doc = await upload('/mock/documents?name=certificate.pdf', Buffer.from('%PDF-1.4'));
+    assert.equal(doc.status, 200);
+    assert.match(doc.json.data.id, /^DOC\d{8}$/);
+    assert.equal(doc.json.calls[0].requestBody.type, 'application/pdf');
+
+    const refund = await call('POST', `/mock/bookings/${id}/refund`, { ...request, documentIds: [doc.json.data.id] });
+    assert.equal(refund.status, 200);
+    assert.deepEqual(refund.json.data.refundAmount, { amount: total, currency: 'USD' }); // no penalty
+  });
+
+  it('voids some passengers and keeps the booking for the others', async () => {
+    const { id } = await mockBooking(true, 2);
+    const voided = await call('POST', `/mock/bookings/${id}/void`, { passengers: [2] });
+    assert.equal(voided.status, 200);
+    const read = await call('GET', `/mock/bookings/${id}`);
+    assert.equal(read.json.data.status, 'ticketed');
+    assert.deepEqual(
+      read.json.data.passengers.map((p: any) => [p.firstName, p.ticketNumbers.length]),
+      [
+        ['James', 1],
+        ['Emily', 0],
+      ],
+    );
+    assert.deepEqual(read.json.data.afterSales[0].passengers, ['Emily Walker']);
+  });
+
+  it('checks document uploads', async () => {
+    const noName = await upload('/mock/documents', Buffer.from('x'));
+    assert.match(noName.json.error.message, /name is required/);
+    const json = await upload('/mock/documents?name=a.pdf', Buffer.from('{}'), 'application/json');
+    assert.match(json.json.error.message, /Content-Type: application\/octet-stream/);
+    const badType = await upload('/mock/documents?name=a.pdf&type=text/plain%0D%0AX-Evil:%201', Buffer.from('x'));
+    assert.match(badType.json.error.message, /type must be a MIME type/);
+    const tooBig = await upload('/mock/documents?name=a.pdf', Buffer.alloc(5 * 1024 * 1024 + 1));
+    assert.equal(tooBig.status, 413);
+    const amadeus = await upload('/amadeus/documents?name=a.pdf', Buffer.from('x'));
+    assert.equal(amadeus.status, 501);
+  });
+
+  it('masks the PKFare sign in an upload and does not log the file bytes', async () => {
+    const res = await upload('/pkfare/documents?name=passport.png', Buffer.from('PNG-BYTES'));
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json.calls[0].requestBody, {
+      param: { authentication: { partnerId: 'PARTNER', sign: '***' } },
+      file: 'passport.png (image/png, 9 bytes)',
+    });
   });
 
   it('answers 501 for void and refund where the provider has no such API', async () => {

@@ -1,6 +1,8 @@
 // Sends signed JSON requests to PKFare and unwraps the { errorCode, errorMsg, data } envelope.
 
+import { randomBytes } from 'node:crypto';
 import { ProviderError } from '../../booking/errors.ts';
+import type { DocumentFile } from '../../booking/types.ts';
 import { sendRequest, type FetchFn } from '../../http.ts';
 import { legacySign, signatureV2Headers } from './signature.ts';
 
@@ -44,7 +46,28 @@ const HINTS: Record<string, string> = {
   B103: 'The airline PNR is not ready yet. Wait about 2 minutes after booking, then try again.',
   B107: 'The fare changed while the PNR was being created. Wait about 2 minutes, then try again.',
   B109: 'The supplier crossed the day and the price changed. Wait about 2 minutes, then try again.',
+  B166: 'This order can only be refunded for whole journeys: choose every segment of the journey.',
 };
+
+/**
+ * A multipart/form-data body as PKFare's docs show it: a "param" part holding JSON (with
+ * Content-Type: application/json) and the "file" part. Built by hand because FormData can
+ * only give a part a content type by making it a file.
+ */
+function multipartBody(param: unknown, file: DocumentFile) {
+  const boundary = `----flight-planner-${randomBytes(12).toString('hex')}`;
+  const part = (headers: string[]) => Buffer.from(`--${boundary}\r\n${headers.join('\r\n')}\r\n\r\n`);
+  const filename = file.name.replace(/["\r\n\\]/g, '_');
+  const body = Buffer.concat([
+    part(['Content-Disposition: form-data; name="param"', 'Content-Type: application/json']),
+    Buffer.from(JSON.stringify(param)),
+    Buffer.from('\r\n'),
+    part([`Content-Disposition: form-data; name="file"; filename="${filename}"`, `Content-Type: ${file.type}`]),
+    Buffer.from(file.data),
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
+}
 
 interface Envelope {
   errorCode?: string | number;
@@ -75,13 +98,29 @@ export class PkfareClient {
       auth === 'legacy' ? { [authField]: { partnerId, sign: legacySign(partnerId, partnerKey!) }, ...payload } : payload,
     );
     if (auth === 'v2') Object.assign(headers, signatureV2Headers({ partnerId, keyId: keyId!, secret: secret! }, url, body));
+    return this.#send<T>(url, headers, body);
+  }
 
+  /** Uploads a file (UploadAttachmentFile). The legacy credentials travel in the "param" part. */
+  async upload<T>(path: string, file: DocumentFile): Promise<T> {
+    const { auth, partnerId, partnerKey, keyId, secret } = this.#config;
+    const url = `${this.#config.baseUrl}${path}`;
+    const param = auth === 'legacy' ? { authentication: { partnerId, sign: legacySign(partnerId, partnerKey!) } } : {};
+    const { body, contentType } = multipartBody(param, file);
+    const headers: Record<string, string> = { 'Content-Type': contentType, Accept: 'application/json' };
+    // Signature V2 does not hash multipart bodies: it signs the fixed text UNSIGNED-PAYLOAD.
+    if (auth === 'v2') Object.assign(headers, signatureV2Headers({ partnerId, keyId: keyId!, secret: secret! }, url, null));
+    return this.#send<T>(url, headers, body, { param, file: `${file.name} (${file.type}, ${file.data.length} bytes)` });
+  }
+
+  async #send<T>(url: string, headers: Record<string, string>, body: string | Uint8Array<ArrayBuffer>, logBody?: unknown): Promise<T> {
     const res = await sendRequest({
       provider: 'pkfare',
       method: 'POST',
       url,
       headers,
       body,
+      logBody,
       fetch: this.#fetch,
       timeoutMs: this.#config.timeoutMs,
     });

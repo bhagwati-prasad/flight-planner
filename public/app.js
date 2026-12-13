@@ -14,6 +14,8 @@ const state = {
   /** The last refund quote, and the last void or refund request, for the booking on screen. */
   refundQuote: null,
   afterSalesResult: null,
+  /** What to void or refund: passengers, segments, type, reason, documents. */
+  afterSalesForm: null,
 };
 
 // ---------- small helpers ----------
@@ -137,8 +139,9 @@ async function api(method, path, body, { appendCalls = false } = {}) {
   try {
     const res = await fetch(path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
+      // A File is sent as it is (document uploads); anything else as JSON.
+      headers: body instanceof Blob ? { 'Content-Type': 'application/octet-stream' } : body ? { 'Content-Type': 'application/json' } : {},
+      body: body instanceof Blob ? body : body ? JSON.stringify(body) : undefined,
     });
     const payload = await res.json().catch(() => ({ error: { code: `HTTP_${res.status}`, message: 'The server did not return JSON' } }));
     showCalls(`${method} ${path}`, payload.calls ?? [], appendCalls);
@@ -409,8 +412,176 @@ async function loadExtras() {
   }
 }
 
+const REFUND_REASONS = {
+  PERSONAL: 'Personal reason',
+  ILLNESS: 'Illness',
+  SCHEDULE_CHANGE: 'Schedule change',
+  CRISIS: 'Crisis',
+  VISA_REFUSAL: 'Visa refusal',
+};
+
+function tripSegments(booking) {
+  return (booking.itineraries ?? []).flatMap((it) => it.segments);
+}
+
+/** Everyone and everything, voluntary, personal reason: the default refund. */
+function newAfterSalesForm(booking) {
+  return {
+    open: false,
+    passengers: booking.passengers.map((_, i) => i + 1),
+    segments: tripSegments(booking).map((_, i) => i + 1),
+    type: 'VOLUNTARY',
+    reason: 'PERSONAL',
+    pnrCancelled: false,
+    documents: [],
+  };
+}
+
+/** The refund request for the options chosen; lists are only sent when they are not "all". */
+function refundRequestBody() {
+  const form = state.afterSalesForm;
+  const body = { type: form.type, reason: form.reason };
+  if (form.passengers.length !== state.booking.passengers.length) body.passengers = form.passengers;
+  const segmentCount = tripSegments(state.booking).length;
+  if (segmentCount && form.segments.length !== segmentCount) body.segments = form.segments;
+  const documentIds = form.documents.filter((d) => d.include).map((d) => d.id);
+  if (documentIds.length) body.documentIds = documentIds;
+  if (form.pnrCancelled) body.pnrCancelled = true;
+  return body;
+}
+
+/** "passengers 1, 2 on segment 1", or "the whole booking". */
+function describeScope(body) {
+  const who = body.passengers ? `passenger${body.passengers.length > 1 ? 's' : ''} ${body.passengers.join(', ')}` : 'every passenger';
+  const where = body.segments ? ` on segment${body.segments.length > 1 ? 's' : ''} ${body.segments.join(', ')}` : '';
+  return !body.passengers && !body.segments ? 'the whole booking' : `${who}${where}`;
+}
+
+function checkScope() {
+  const form = state.afterSalesForm;
+  if (!form.passengers.length || !form.segments.length) {
+    showError({ code: 'INVALID_REQUEST', message: 'Choose at least one passenger and one segment in the void and refund options.' });
+    return false;
+  }
+  return true;
+}
+
+function toggleNumber(list, n, on) {
+  return on ? [...new Set([...list, n])].sort((a, b) => a - b) : list.filter((x) => x !== n);
+}
+
+function afterSalesSummary() {
+  return `Void and refund options: ${describeScope(refundRequestBody())}, ${state.afterSalesForm.type.toLowerCase()}`;
+}
+
+function renderAfterSalesForm(booking) {
+  const form = state.afterSalesForm;
+  // Changes only update the summary line, so files picked for upload are not lost.
+  const changed = () => ($('#after-sales-summary').textContent = afterSalesSummary());
+  const checkbox = (label, checked, onchange) =>
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked, onchange: (e) => (onchange(e.target.checked), changed()) }), label);
+  const segments = tripSegments(booking);
+  return h(
+    'details',
+    { class: 'rules', open: form.open, ontoggle: (e) => (form.open = e.target.open) },
+    h('summary', { id: 'after-sales-summary' }, afterSalesSummary()),
+    h(
+      'div',
+      { class: 'grid' },
+      h(
+        'fieldset',
+        {},
+        h('legend', {}, 'Passengers'),
+        booking.passengers.map((p, i) =>
+          checkbox(`${i + 1}. ${p.firstName} ${p.lastName} (${p.type})`, form.passengers.includes(i + 1), (on) => {
+            form.passengers = toggleNumber(form.passengers, i + 1, on);
+          }),
+        ),
+      ),
+      h(
+        'fieldset',
+        {},
+        h('legend', {}, 'Segments (refund only)'),
+        segments.map((s, i) =>
+          checkbox(`${i + 1}. ${s.origin}→${s.destination} ${s.carrier}${s.flightNumber}`, form.segments.includes(i + 1), (on) => {
+            form.segments = toggleNumber(form.segments, i + 1, on);
+          }),
+        ),
+      ),
+      h(
+        'fieldset',
+        {},
+        h('legend', {}, 'Refund'),
+        h(
+          'label',
+          {},
+          'Type',
+          h(
+            'select',
+            {
+              onchange: (e) => {
+                form.type = e.target.value;
+                // Personal reasons are for voluntary refunds only.
+                if (form.type === 'INVOLUNTARY' && form.reason === 'PERSONAL') form.reason = 'SCHEDULE_CHANGE';
+                if (form.type === 'VOLUNTARY') form.reason = 'PERSONAL';
+                renderBooking(state.booking);
+              },
+            },
+            h('option', { value: 'VOLUNTARY', selected: form.type === 'VOLUNTARY' }, 'Voluntary'),
+            h('option', { value: 'INVOLUNTARY', selected: form.type === 'INVOLUNTARY' }, 'Involuntary'),
+          ),
+        ),
+        h(
+          'label',
+          {},
+          'Reason',
+          h(
+            'select',
+            { onchange: (e) => (form.reason = e.target.value) },
+            Object.entries(REFUND_REASONS)
+              .filter(([code]) => form.type === 'VOLUNTARY' || code !== 'PERSONAL')
+              .map(([code, label]) => h('option', { value: code, selected: form.reason === code }, label)),
+          ),
+        ),
+        checkbox('The airline already cancelled the PNR', form.pnrCancelled, (on) => (form.pnrCancelled = on)),
+      ),
+      h(
+        'fieldset',
+        {},
+        h('legend', {}, 'Documents'),
+        h('p', { class: 'muted' }, 'E.g. a medical certificate or passport copy. Involuntary refunds usually need one. Up to 5 MB each.'),
+        h('input', { type: 'file', multiple: true, id: 'document-files' }),
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondary', onclick: uploadDocuments }, 'Upload')),
+        form.documents.map((d) =>
+          checkbox(`${d.name} (${d.id})`, d.include, (on) => {
+            d.include = on;
+          }),
+        ),
+      ),
+    ),
+  );
+}
+
+async function uploadDocuments() {
+  const files = [...($('#document-files')?.files ?? [])];
+  if (!files.length) return;
+  const form = state.afterSalesForm;
+  for (const file of files) {
+    const query = `name=${encodeURIComponent(file.name)}${file.type ? `&type=${encodeURIComponent(file.type)}` : ''}`;
+    try {
+      const doc = await api('POST', providerPath(`/documents?${query}`), file, { appendCalls: file !== files[0] });
+      form.documents.push({ id: doc.id, name: doc.name, include: true });
+    } catch {
+      break; // error already shown
+    }
+  }
+  form.open = true;
+  renderBooking(state.booking);
+}
+
 function renderAfterSales(booking) {
   const parts = [];
+  if (booking.status === 'ticketed') parts.push(renderAfterSalesForm(booking));
   const result = state.afterSalesResult;
   if (result?.bookingId === booking.id) {
     parts.push(
@@ -457,8 +628,14 @@ function renderAfterSales(booking) {
       h(
         'table',
         {},
-        h('thead', {}, h('tr', {}, ['After-sales order', 'Type', 'Status', 'Created'].map((t) => h('th', {}, t)))),
-        h('tbody', {}, booking.afterSales.map((o) => h('tr', {}, h('td', {}, o.id), h('td', {}, o.type), h('td', {}, o.status ?? ''), h('td', {}, o.createdTime ?? '')))),
+        h('thead', {}, h('tr', {}, ['After-sales order', 'Type', 'Passengers', 'Status', 'Created'].map((t) => h('th', {}, t)))),
+        h(
+          'tbody',
+          {},
+          booking.afterSales.map((o) =>
+            h('tr', {}, h('td', {}, o.id), h('td', {}, o.type), h('td', {}, o.passengers?.join(', ') ?? ''), h('td', {}, o.status ?? ''), h('td', {}, o.createdTime ?? '')),
+          ),
+        ),
       ),
     );
   }
@@ -469,6 +646,7 @@ function renderBooking(booking) {
   if (state.booking?.id !== booking.id) {
     state.refundQuote = null;
     state.afterSalesResult = null;
+    state.afterSalesForm = newAfterSalesForm(booking);
   }
   state.booking = booking;
   // Each action only where it makes sense: pay for a held booking, cancel an unpaid one,
@@ -642,6 +820,7 @@ async function issueTicket() {
 async function afterSalesDone(result) {
   state.afterSalesResult = result;
   state.refundQuote = null; // used up, or no longer valid after a void
+  state.afterSalesForm = newAfterSalesForm(state.booking);
   try {
     renderBooking(await api('GET', providerPath(`/bookings/${encodeURIComponent(result.bookingId)}`), undefined, { appendCalls: true }));
   } catch {
@@ -650,19 +829,26 @@ async function afterSalesDone(result) {
 }
 
 async function voidTickets() {
+  if (!checkScope()) return;
   const id = state.booking.id;
-  if (!confirm(`Void all tickets of booking ${id} on ${state.provider}? Airlines usually allow this only on the day the tickets were issued.`)) return;
+  const { passengers } = refundRequestBody();
+  const body = passengers ? { passengers } : {};
+  const who = passengers ? `the tickets of passenger${passengers.length > 1 ? 's' : ''} ${passengers.join(', ')}` : 'all tickets';
+  if (!confirm(`Void ${who} of booking ${id} on ${state.provider}? Airlines usually allow this only on the day the tickets were issued.`)) return;
   try {
-    await afterSalesDone(await api('POST', providerPath(`/bookings/${encodeURIComponent(id)}/void`)));
+    await afterSalesDone(await api('POST', providerPath(`/bookings/${encodeURIComponent(id)}/void`), body));
   } catch {
     // error already shown
   }
 }
 
+/** A new quote for the options chosen, or with quoteId, check that quote again. */
 async function quoteRefund(quoteId) {
+  if (!quoteId && !checkScope()) return;
   const id = state.booking.id;
   try {
-    state.refundQuote = await api('POST', providerPath(`/bookings/${encodeURIComponent(id)}/refund-quote`), quoteId ? { quoteId } : {});
+    const body = quoteId ? { quoteId } : refundRequestBody();
+    state.refundQuote = await api('POST', providerPath(`/bookings/${encodeURIComponent(id)}/refund-quote`), body);
     renderBooking(state.booking);
   } catch {
     // error already shown
@@ -670,13 +856,16 @@ async function quoteRefund(quoteId) {
 }
 
 async function requestRefund(quoteId) {
+  if (!checkScope()) return;
   const id = state.booking.id;
+  const body = { ...refundRequestBody(), ...(quoteId ? { quoteId } : {}) };
   const warning =
-    `Request a refund for booking ${id} on ${state.provider}${quoteId ? ` at quote ${quoteId}` : ' without a quote'}?\n\n` +
-    'The PNR is cancelled straight away, and the tickets cannot be used again even if the refund is refused.';
+    `Request ${body.type === 'INVOLUNTARY' ? 'an involuntary' : 'a voluntary'} refund of ${describeScope(body)} for booking ${id} on ${state.provider}` +
+    `${quoteId ? ` at quote ${quoteId}` : ' without a quote'}?\n\n` +
+    'The refunded tickets are cancelled straight away and cannot be used again, even if the refund is refused.';
   if (!confirm(warning)) return;
   try {
-    await afterSalesDone(await api('POST', providerPath(`/bookings/${encodeURIComponent(id)}/refund`), quoteId ? { quoteId } : {}));
+    await afterSalesDone(await api('POST', providerPath(`/bookings/${encodeURIComponent(id)}/refund`), body));
   } catch {
     // error already shown
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ProviderError } from '../src/booking/errors.ts';
+import { ProviderError, ValidationError } from '../src/booking/errors.ts';
 import type { Passenger, PricedOffer } from '../src/booking/types.ts';
 import { PkfareClient, readPkfareConfig, type PkfareConfig } from '../src/providers/pkfare/client.ts';
 import { PkfareProvider, pkfarePenalties, type PkOfferRaw } from '../src/providers/pkfare/provider.ts';
@@ -575,8 +575,8 @@ describe('PKFare void and refund', () => {
     const booking = await provider.getBooking('917628263564844901');
     assert.equal(booking.status, 'ticketed');
     assert.deepEqual(booking.afterSales, [
-      { type: 'CHANGE', id: '917628263564844903', status: 'CHGD', createdTime: '2025-11-11 02:13:33' },
-      { type: 'REFUND', id: '917628263564844904', status: 'REFD_PRC', createdTime: '2025-11-11 03:42:06' },
+      { type: 'CHANGE', id: '917628263564844903', status: 'CHGD', createdTime: '2025-11-11 02:13:33', passengers: ['PENG QIN'] },
+      { type: 'REFUND', id: '917628263564844904', status: 'REFD_PRC', createdTime: '2025-11-11 03:42:06', passengers: ['PENG QIN'] },
     ]);
   });
 
@@ -641,7 +641,7 @@ describe('PKFare void and refund', () => {
 
   it('checks a quote that is still being priced', async () => {
     const { provider, requests } = providerWith([['/json/refundPricing/check', () => ({ body: fixture('pkfare/refund-pricing-check.json') })]]);
-    const quote = await provider.quoteRefund('917141251521581901', '17142189997610810');
+    const quote = await provider.quoteRefund('917141251521581901', { quoteId: '17142189997610810' });
     assert.deepEqual(requests[0].body.data, { refundPricingId: '17142189997610810' });
     assert.equal(requests.some((r) => r.path === '/json/orderDetail/V14'), false);
     assert.deepEqual([quote.ready, quote.status, quote.refundAmount], [false, 'refund pricing', undefined]);
@@ -651,13 +651,13 @@ describe('PKFare void and refund', () => {
     const priced = fixture('pkfare/refund-pricing.json');
     priced.data.refundPricingStatus = '2';
     const { provider } = providerWith([['/json/refundPricing/check', () => ({ body: priced })]]);
-    const quote = await provider.quoteRefund('1', 'q');
+    const quote = await provider.quoteRefund('1', { quoteId: 'q' });
     assert.deepEqual([quote.ready, quote.status], [true, 'Priced']);
   });
 
   it('requests the refund with the quote', async () => {
     const { provider, requests } = providerWith([[...detail], ['/json/refund-api/refundRequest', () => ({ body: fixture('pkfare/refund-request.json') })]]);
-    const result = await provider.refund('916711515478196501', '17142098504554584');
+    const result = await provider.refund('916711515478196501', { quoteId: '17142098504554584' });
     const sent = requests.find((r) => r.path === '/json/refund-api/refundRequest')!.body.data;
     assert.equal(sent.refundPricingId, '17142098504554584');
     assert.deepEqual([sent.allPaxOfOrder, sent.refundType, sent.refundReason], [1, 0, 0]);
@@ -671,5 +671,126 @@ describe('PKFare void and refund', () => {
     const { provider, requests } = providerWith([['orderDetail/V14', () => ({ body: order })]]);
     await assert.rejects(provider.refund('916711515478196501'), (err: unknown) => err instanceof ProviderError && err.code === 'NO_TICKETS');
     assert.equal(requests.length, 1); // nothing sent after OrderDetail
+  });
+});
+
+describe('PKFare partial and involuntary refunds, documents', () => {
+  // One segment (AC211 YYC-YVR); adult 1 and infant 3 on PNR NLVX8J1, child 2 on NLVX8J2.
+  const detail = ['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-infant.json') })] as const;
+
+  it('quotes an involuntary refund for some passengers, with documents', async () => {
+    const { provider, requests } = providerWith([[...detail], ['/json/refundPricing/generate', () => ({ body: fixture('pkfare/refund-pricing.json') })]]);
+    await provider.quoteRefund('916711515478196501', {
+      passengers: [1, 3],
+      type: 'INVOLUNTARY',
+      reason: 'ILLNESS',
+      documentIds: ['file-1'],
+      pnrCancelled: true,
+    });
+    const sent = requests.find((r) => r.path === '/json/refundPricing/generate')!.body.data;
+    assert.deepEqual({ ...sent, pnrList: undefined }, {
+      allPaxOfOrder: 0, // the child is not included
+      orderNum: '916711515478196501',
+      refundType: 1,
+      refundReason: '1',
+      uploadedFileIds: ['file-1'],
+      canceledReservationBeforeDeparture: 1,
+      pnrList: undefined,
+    });
+    // Only the PNR with the chosen passengers is sent.
+    assert.deepEqual(
+      sent.pnrList.map((s: any) => [s.pnr, s.ticketNums.map((t: any) => t.ticketNum)]),
+      [['NLVX8J1', ['6476781', '6476783']]],
+    );
+  });
+
+  it('sends allPaxOfOrder 1 only when every passenger and segment is chosen', async () => {
+    const { provider, requests } = providerWith([[...detail], ['/json/refundPricing/generate', () => ({ body: fixture('pkfare/refund-pricing.json') })]]);
+    await provider.quoteRefund('916711515478196501', { passengers: [1, 2, 3], segments: [1] });
+    const sent = requests.find((r) => r.path === '/json/refundPricing/generate')!.body.data;
+    assert.deepEqual([sent.allPaxOfOrder, sent.refundType, sent.refundReason], [1, 0, '0']);
+    assert.equal(sent.uploadedFileIds, undefined);
+  });
+
+  it('uses the RefundRequest names and types for documents and reason', async () => {
+    const { provider, requests } = providerWith([[...detail], ['/json/refund-api/refundRequest', () => ({ body: fixture('pkfare/refund-request.json') })]]);
+    await provider.refund('916711515478196501', {
+      passengers: [2],
+      type: 'INVOLUNTARY',
+      reason: 'SCHEDULE_CHANGE',
+      documentIds: ['file-1', 'file-2'],
+    });
+    const sent = requests.find((r) => r.path === '/json/refund-api/refundRequest')!.body.data;
+    assert.deepEqual([sent.allPaxOfOrder, sent.refundType, sent.refundReason], [0, 1, 2]);
+    assert.deepEqual(sent.uploadFilesIds, ['file-1', 'file-2']);
+    assert.equal(sent.uploadedFileIds, undefined);
+    assert.deepEqual(
+      sent.pnrList.map((s: any) => [s.pnr, s.segmentNo, s.ticketNums.map((t: any) => t.firstName)]),
+      [['NLVX8J2', '1', ['APRIL']]],
+    );
+  });
+
+  it('refuses passengers and segments the booking does not have, before sending anything', async () => {
+    const { provider, requests } = providerWith([[...detail]]);
+    await assert.rejects(provider.quoteRefund('916711515478196501', { passengers: [4] }), (err: unknown) => {
+      assert.ok(err instanceof ValidationError);
+      assert.equal(err.message, 'passenger 4 does not exist: the booking has 3');
+      return true;
+    });
+    await assert.rejects(provider.refund('916711515478196501', { segments: [2] }), /segment 2 does not exist: the booking has 1/);
+    assert.ok(requests.every((r) => r.path === '/json/orderDetail/V14'));
+  });
+
+  it('voids only the chosen passengers', async () => {
+    const { provider, requests } = providerWith([[...detail], ['/json/voiding/v2', () => ({ body: fixture('pkfare/void.json') })]]);
+    await provider.voidTicket('916711515478196501', { passengers: [2] });
+    const sent = requests.find((r) => r.path === '/json/voiding/v2')!.body.voidRequest;
+    assert.deepEqual(sent.passengers, [{ lastName: 'CLAY', firstName: 'APRIL', birthday: '2015-03-27', sex: 'M' }]);
+  });
+
+  const file = { name: 'medical "note".pdf', type: 'application/pdf', data: new TextEncoder().encode('%PDF-1.4 test') };
+
+  it('uploads a document as multipart/form-data with the credentials in "param"', async () => {
+    const { provider, requests } = providerWith([['/json/uploadAttachmentFile', () => ({ body: fixture('pkfare/upload.json') })]]);
+    const uploaded = await provider.uploadDocument(file);
+    assert.deepEqual({ id: uploaded.id, name: uploaded.name }, { id: '1ee71d50b4d59ef3e1555729c11745eb', name: 'Pkfarer.jpg' });
+
+    const req = requests[0];
+    const boundary = req.headers['Content-Type'].match(/^multipart\/form-data; boundary=(.+)$/)![1];
+    const sign = legacySign('PARTNER', 'KEY');
+    assert.equal(
+      req.rawBytes!.toString('utf8'),
+      [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="param"',
+        'Content-Type: application/json',
+        '',
+        `{"authentication":{"partnerId":"PARTNER","sign":"${sign}"}}`,
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="medical _note_.pdf"',
+        'Content-Type: application/pdf',
+        '',
+        '%PDF-1.4 test',
+        `--${boundary}--`,
+        '',
+      ].join('\r\n'),
+    );
+  });
+
+  it('signs an upload with Signature V2 over UNSIGNED-PAYLOAD', async () => {
+    const { provider, requests } = providerWith([['/json/uploadAttachmentFile', () => ({ body: fixture('pkfare/upload.json') })]], v2Config);
+    await provider.uploadDocument(file);
+    const req = requests[0];
+    assert.match(req.rawBytes!.toString('utf8'), /name="param"\r\nContent-Type: application\/json\r\n\r\n\{\}\r\n/);
+    const expected = signV2({
+      secret: v2Config.secret!,
+      partnerId: v2Config.partnerId,
+      keyId: v2Config.keyId!,
+      url: req.url,
+      body: null,
+      timestamp: req.headers['X-PK-Timestamp'],
+      requestId: req.headers['X-PK-Request-Id'],
+    });
+    assert.equal(req.headers['X-PK-Signature'], expected);
   });
 });

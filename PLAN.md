@@ -192,11 +192,15 @@ Acceptance criteria:
 | FP-41 | PKFare: VoidRequest, RefundPricing (and CheckRefundPricing for a quote that is not ready) and RefundRequest, all built from OrderDetail. OrderDetail now also asks for change, refund and void orders, so refreshing a booking shows their progress. | 5 | Done |
 | FP-42 | Amadeus: void and refund are not in the provided specs, so the routes answer 501. | 1 | Done |
 | FP-43 | UI: "Void tickets", "Refund quote" and "Request refund" on ticketed bookings, with clear warnings; the quote, its "Check again" button, and the after-sales orders are shown in the booking panel. | 2 | Done |
-| FP-45 | Partial voids and refunds (some passengers or segments), involuntary refunds, and supporting documents (UploadAttachmentFile). | 5 | Later |
+| FP-45 | Partial voids and refunds (some passengers or segments), involuntary refunds with a reason, and supporting documents (UploadAttachmentFile). Void takes `{ passengers }`; refund quote and refund take `{ passengers, segments, type, reason, documentIds, pnrCancelled, quoteId }`. Documents: `POST /api/:provider/documents?name=…` with the raw file. The page has a "Void and refund options" section. | 5 | Done |
 | FP-46 | Follow refunds to the end: CheckRefund, CheckReimbursed and voucher download (DownloadAttachmentFile). OrderDetail already shows refund order status. | 3 | Later |
 
 Acceptance criteria:
-- Void and refund cover the whole booking (every passenger and segment). Refunds are voluntary, for a personal reason.
+- By default void and refund cover the whole booking, and refunds are voluntary for a personal reason. Passengers and segments are numbered from 1, in the order the booking lists them; numbers the booking does not have give 400.
+- An involuntary refund needs a reason other than personal (illness, schedule change, crisis, visa refusal). Documents are uploaded first, then sent by id.
+- PKFare: `allPaxOfOrder` is 1 only when every passenger and every segment is included, otherwise PKFare rejects it (B136). Some GDS orders can only be refunded for whole journeys (B166). The two refund APIs name the documents differently (`uploadedFileIds` for pricing, `uploadFilesIds` for the request) and type the reason differently (string, number); both are followed.
+- PKFare uploads are `multipart/form-data` with a JSON `param` part, built by hand to match the docs. With Signature V2 the `param` is `{}` and the signature uses `UNSIGNED-PAYLOAD`; the docs do not say whether `param` may be empty, so check this when testing V2 live.
+- At a quote, the mock refunds what the quote covered. PKFare checks the request against the quote itself.
 - A refund quote can be "not ready" (PKFare prices some refunds in the background). Asking again with its `quoteId` checks it; PKFare suggests every 10 minutes.
 - The page warns before a refund that the PNR is cancelled at once and the tickets cannot be used again, even if the refund is refused. PKFare's guide says so.
 - Buttons follow the status: issue tickets for a held booking, cancel an unpaid one, void or refund a ticketed one.

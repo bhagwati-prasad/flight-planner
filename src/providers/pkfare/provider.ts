@@ -10,9 +10,10 @@
 //   voidTicket   -> OrderDetail, then VoidRequest (voiding/v2)
 //   quoteRefund  -> OrderDetail, then RefundPricing (or CheckRefundPricing with a quote id)
 //   refund       -> OrderDetail, then RefundRequest
+//   uploadDocument -> UploadAttachmentFile (multipart/form-data)
 // API docs: docs/pkfare/API Docs/API Reference/Air ticket booking APIs/
 
-import { ProviderError } from '../../booking/errors.ts';
+import { ProviderError, ValidationError } from '../../booking/errors.ts';
 import { numberPassengers, type NumberedPassenger } from '../../booking/passengers.ts';
 import type {
   AfterSalesOrder,
@@ -24,6 +25,7 @@ import type {
   BookingProvider,
   BookingStatus,
   CancelResult,
+  DocumentFile,
   FareRules,
   FareRuleText,
   Itinerary,
@@ -34,8 +36,12 @@ import type {
   Price,
   PricedOffer,
   RefundQuote,
+  RefundReason,
+  RefundRequest,
   SearchRequest,
   Segment,
+  UploadedDocument,
+  VoidRequest,
 } from '../../booking/types.ts';
 import type { PkfareClient } from './client.ts';
 
@@ -266,6 +272,7 @@ interface PkAfterSalesOrder {
   orderNum: string;
   orderStatus?: string;
   createdTime?: string;
+  passengers?: Array<{ firstName: string; lastName: string }>;
 }
 
 type PkOrderDetail = { originOrder?: PkOrder } & Partial<PkOrder> & {
@@ -672,41 +679,95 @@ const AFTER_SALES_LISTS = { changeOrderList: 'CHANGE', refundOrderList: 'REFUND'
 
 function afterSalesOf(data: PkOrderDetail): AfterSalesOrder[] {
   return (Object.entries(AFTER_SALES_LISTS) as Array<[keyof typeof AFTER_SALES_LISTS, AfterSalesOrder['type']]>).flatMap(([list, type]) =>
-    (data[list] ?? []).map((o) => ({ type, id: o.orderNum, status: o.orderStatus, createdTime: o.createdTime })),
+    (data[list] ?? []).map((o) => ({
+      type,
+      id: o.orderNum,
+      status: o.orderStatus,
+      createdTime: o.createdTime,
+      ...(o.passengers?.length ? { passengers: o.passengers.map((p) => `${p.firstName} ${p.lastName}`) } : {}),
+    })),
   );
 }
 
+/** Booking passenger numbers (1-based, in order) -> PKFare passengerIndex. All passengers when none are given. */
+function chosenPassengerIndexes(order: PkOrder, numbers: number[] | undefined): number[] {
+  const indexes = (order.passengers ?? []).map((p, i) => p.passengerIndex ?? i + 1);
+  for (const n of numbers ?? []) {
+    if (n > indexes.length) throw new ValidationError(`passenger ${n} does not exist: the booking has ${indexes.length}`);
+  }
+  return numbers?.length ? numbers.map((n) => indexes[n - 1]) : indexes;
+}
+
+const REFUND_REASON_CODES: Record<RefundReason, number> = {
+  PERSONAL: 0,
+  ILLNESS: 1,
+  SCHEDULE_CHANGE: 2,
+  CRISIS: 3,
+  VISA_REFUSAL: 4,
+};
+
 /**
- * The pnrList that RefundPricing and RefundRequest expect: every ticketed segment with
- * every passenger's ticket, for a refund of the whole order.
+ * The fields RefundPricing and RefundRequest share: what to refund (pnrList, filtered to the
+ * chosen passengers and segments) and why. The two APIs differ in a few names and types.
  */
-function refundPnrList(order: PkOrder, segmentNoAs: 'number' | 'string') {
-  const segments = order.pnrList ?? [];
-  if (!segments.length) {
+function refundFields(order: PkOrder, request: RefundRequest, api: 'pricing' | 'request') {
+  const pnrSegments = order.pnrList ?? [];
+  if (!pnrSegments.length) {
     throw new ProviderError('pkfare', 'NO_TICKETS', `Order ${order.orderNum} has no ticketed segments; only ticketed orders can be refunded`);
   }
-  const passengers = new Map((order.passengers ?? []).map((p, i) => [p.passengerIndex ?? i + 1, p]));
-  return segments.map((s, i) => ({
-    segmentNo: segmentNoAs === 'string' ? String(s.segmentNo ?? i + 1) : (s.segmentNo ?? i + 1),
-    departure: s.departure,
-    arrival: s.arrival,
-    flightNum: s.flightNum,
-    cabinClass: s.cabinClass,
-    bookingCode: s.bookingCode,
-    pnr: s.pnr,
-    airPnr: s.airPnr,
-    ticketNums: (s.ticketNums ?? []).map((t) => {
-      const p = passengers.get(t.passengerIndex ?? 0);
-      return {
-        ticketNum: t.ticketNum,
-        lastName: p?.lastName,
-        firstName: p?.firstName,
-        ...(p?.cardNum ? { cardType: p.cardType, cardNum: p.cardNum } : {}),
-        birthday: p?.birthday,
-        sex: p?.sex,
-      };
-    }),
-  }));
+  const passengerIndexes = chosenPassengerIndexes(order, request.passengers);
+  const segmentCount =
+    (order.journeys ?? []).flatMap((j) => j.segments).length || Math.max(...pnrSegments.map((s, i) => s.segmentNo ?? i + 1));
+  for (const n of request.segments ?? []) {
+    if (n > segmentCount) throw new ValidationError(`segment ${n} does not exist: the booking has ${segmentCount}`);
+  }
+  const segments = request.segments?.length ? new Set(request.segments) : undefined;
+  const people = new Map((order.passengers ?? []).map((p, i) => [p.passengerIndex ?? i + 1, p]));
+
+  const pnrList = pnrSegments
+    .map((s, i) => ({ s, segmentNo: s.segmentNo ?? i + 1 }))
+    .filter(({ segmentNo }) => !segments || segments.has(segmentNo))
+    .map(({ s, segmentNo }) => ({
+      // RefundPricing wants a number here, RefundRequest a string.
+      segmentNo: api === 'request' ? String(segmentNo) : segmentNo,
+      departure: s.departure,
+      arrival: s.arrival,
+      flightNum: s.flightNum,
+      cabinClass: s.cabinClass,
+      bookingCode: s.bookingCode,
+      pnr: s.pnr,
+      airPnr: s.airPnr,
+      ticketNums: (s.ticketNums ?? [])
+        .filter((t) => passengerIndexes.includes(t.passengerIndex ?? 0))
+        .map((t) => {
+          const p = people.get(t.passengerIndex ?? 0);
+          return {
+            ticketNum: t.ticketNum,
+            lastName: p?.lastName,
+            firstName: p?.firstName,
+            ...(p?.cardNum ? { cardType: p.cardType, cardNum: p.cardNum } : {}),
+            birthday: p?.birthday,
+            sex: p?.sex,
+          };
+        }),
+    }))
+    .filter((s) => s.ticketNums.length);
+  if (!pnrList.length) throw new ValidationError('None of the chosen passengers has a ticket on the chosen segments');
+
+  // allPaxOfOrder = 1 makes PKFare check that every passenger and every segment is included (B136).
+  const everyone = passengerIndexes.length === people.size && (!segments || segments.size === segmentCount);
+  const reason = REFUND_REASON_CODES[request.reason ?? 'PERSONAL'];
+  const documents = request.documentIds?.length ? request.documentIds : undefined;
+  return {
+    allPaxOfOrder: everyone ? 1 : 0,
+    refundType: request.type === 'INVOLUNTARY' ? 1 : 0,
+    // RefundPricing documents the reason as a string, RefundRequest as a number.
+    refundReason: api === 'request' ? reason : String(reason),
+    // And they name the document list differently.
+    ...(documents ? { [api === 'request' ? 'uploadFilesIds' : 'uploadedFileIds']: documents } : {}),
+    ...(request.pnrCancelled ? { canceledReservationBeforeDeparture: 1 } : {}),
+    pnrList,
+  };
 }
 
 /** Adds up refund amounts over passengers. Quotes still being priced have none. */
@@ -983,9 +1044,12 @@ export class PkfareProvider implements BookingProvider {
     return { data, order: { ...order, orderNum: order.orderNum ?? orderNum } };
   }
 
-  async voidTicket(orderNum: string): Promise<AfterSalesResult> {
+  async voidTicket(orderNum: string, request: VoidRequest = {}): Promise<AfterSalesResult> {
     const { order } = await this.#orderDetail(orderNum);
-    const passengers = (order.passengers ?? []).map((p) => ({ lastName: p.lastName, firstName: p.firstName, birthday: p.birthday, sex: p.sex }));
+    const chosen = chosenPassengerIndexes(order, request.passengers);
+    const passengers = (order.passengers ?? [])
+      .filter((p, i) => chosen.includes(p.passengerIndex ?? i + 1))
+      .map((p) => ({ lastName: p.lastName, firstName: p.firstName, birthday: p.birthday, sex: p.sex }));
     // The VoidRequest schema and its example disagree. This follows the example
     // (voidRequest.passengers with names), which matches the API description.
     const data = await this.#client.post<{ orderNum?: string; voidOrderNum?: string }>(
@@ -996,16 +1060,15 @@ export class PkfareProvider implements BookingProvider {
     return { provider: this.name, bookingId: orderNum, type: 'VOID', orderId: data?.voidOrderNum, raw: data };
   }
 
-  async quoteRefund(orderNum: string, quoteId?: string): Promise<RefundQuote> {
+  async quoteRefund(orderNum: string, request: RefundRequest = {}): Promise<RefundQuote> {
+    const { quoteId } = request;
     let data: PkRefundData;
     if (quoteId) {
       data = await this.#client.post<PkRefundData>('/json/refundPricing/check', { data: { refundPricingId: quoteId } });
     } else {
       const { order } = await this.#orderDetail(orderNum);
-      data = await this.#client.post<PkRefundData>('/json/refundPricing/generate', {
-        // A voluntary refund (type 0) for a personal reason (0), for everyone on the order.
-        data: { allPaxOfOrder: 1, orderNum, refundType: 0, refundReason: '0', pnrList: refundPnrList(order, 'number') },
-      });
+      const { allPaxOfOrder, ...fields } = refundFields(order, request, 'pricing');
+      data = await this.#client.post<PkRefundData>('/json/refundPricing/generate', { data: { allPaxOfOrder, orderNum, ...fields } });
     }
     // The schema says 1/2/3; the examples say "refund pricing" / "refund_priced".
     const status = String(data?.refundPricingStatus ?? '');
@@ -1022,17 +1085,16 @@ export class PkfareProvider implements BookingProvider {
     };
   }
 
-  async refund(orderNum: string, quoteId?: string): Promise<AfterSalesResult> {
+  async refund(orderNum: string, request: RefundRequest = {}): Promise<AfterSalesResult> {
     // PKFare cancels the PNR as soon as the refund request is accepted.
     const { order } = await this.#orderDetail(orderNum);
+    const { allPaxOfOrder, ...fields } = refundFields(order, request, 'request');
     const data = await this.#client.post<PkRefundData>('/json/refund-api/refundRequest', {
       data: {
-        allPaxOfOrder: 1,
-        ...(quoteId ? { refundPricingId: quoteId } : {}),
+        allPaxOfOrder,
+        ...(request.quoteId ? { refundPricingId: request.quoteId } : {}),
         orderNum,
-        refundType: 0,
-        refundReason: 0,
-        pnrList: refundPnrList(order, 'string'),
+        ...fields,
       },
     });
     return {
@@ -1044,6 +1106,11 @@ export class PkfareProvider implements BookingProvider {
       refundAmount: refundAmounts(data).refundAmount,
       raw: data,
     };
+  }
+
+  async uploadDocument(file: DocumentFile): Promise<UploadedDocument> {
+    const data = await this.#client.upload<{ fileId: string; fileName?: string }>('/json/uploadAttachmentFile', file);
+    return { id: data.fileId, name: data.fileName ?? file.name, raw: data };
   }
 
   async cancel(orderNum: string): Promise<CancelResult> {

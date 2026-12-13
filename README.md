@@ -67,9 +67,10 @@ interface BookingProvider {
   // optional: the API answers 501 for a provider without it
   getFareRules?(offer: PricedOffer): Promise<FareRules>;
   getAncillaries?(offer: PricedOffer): Promise<AncillaryOption[]>;
-  voidTicket?(bookingId: string): Promise<AfterSalesResult>;
-  quoteRefund?(bookingId: string, quoteId?: string): Promise<RefundQuote>;
-  refund?(bookingId: string, quoteId?: string): Promise<AfterSalesResult>;
+  voidTicket?(bookingId: string, request?: VoidRequest): Promise<AfterSalesResult>;
+  quoteRefund?(bookingId: string, request?: RefundRequest): Promise<RefundQuote>;
+  refund?(bookingId: string, request?: RefundRequest): Promise<AfterSalesResult>;
+  uploadDocument?(file: DocumentFile): Promise<UploadedDocument>;
 }
 ```
 
@@ -84,6 +85,7 @@ interface BookingProvider {
 | getFareRules | `miniRuleMap` from PrecisePricing, plus Penalty V4 text | Flight Offers Price with `include=detailed-fare-rules` |
 | getAncillaries | AncillaryPricing V7 (bags and seats); chosen ones go into PreciseBooking | Flight Offers Price with `include=bags` (bags only); chosen bags are priced again before the order |
 | voidTicket | OrderDetail, then VoidRequest | not in the specs (501) |
+| uploadDocument | UploadAttachmentFile (multipart/form-data) | not in the specs (501) |
 | quoteRefund | OrderDetail, then RefundPricing; CheckRefundPricing with a `quoteId` | not in the specs (501) |
 | refund | OrderDetail, then RefundRequest | not in the specs (501) |
 
@@ -108,9 +110,15 @@ the provider requests made for that call, with secrets masked.
 | `GET /api/:provider/bookings/:id` | |
 | `POST /api/:provider/bookings/:id/ticket` | |
 | `DELETE /api/:provider/bookings/:id` | |
-| `POST /api/:provider/bookings/:id/void` | |
-| `POST /api/:provider/bookings/:id/refund-quote` | `{ quoteId? }`: without it, a new quote; with it, check a quote that was not ready |
-| `POST /api/:provider/bookings/:id/refund` | `{ quoteId? }`. **The PNR is cancelled at once and cannot be restored.** |
+| `POST /api/:provider/bookings/:id/void` | `{ passengers? }` (all when left out) |
+| `POST /api/:provider/bookings/:id/refund-quote` | `{ passengers?, segments?, type?, reason?, documentIds?, pnrCancelled? }` for a new quote, or `{ quoteId }` to check one that was not ready |
+| `POST /api/:provider/bookings/:id/refund` | The same, plus `quoteId` to refund at a quote. **The refunded tickets are cancelled at once and cannot be restored.** |
+| `POST /api/:provider/documents?name=passport.pdf` | The file itself, with `Content-Type: application/octet-stream` (up to 5 MB). Returns `{ id }` for `documentIds`. |
+
+Refund options: `passengers` and `segments` are 1-based numbers in the order the booking lists them
+(left out = all); `type` is `VOLUNTARY` (default) or `INVOLUNTARY`; `reason` is `PERSONAL` (default,
+voluntary only), `ILLNESS`, `SCHEDULE_CHANGE`, `CRISIS` or `VISA_REFUSAL`; `pnrCancelled: true` when the
+airline already cancelled the PNR.
 
 `:provider` is `pkfare`, `amadeus` or `mock`. Offers are kept in memory for 30 minutes.
 

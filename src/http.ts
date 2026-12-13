@@ -28,7 +28,9 @@ export interface HttpRequest {
   url: string;
   headers?: Record<string, string>;
   /** The body exactly as it is sent (already serialized). */
-  body?: string;
+  body?: string | Uint8Array<ArrayBuffer>;
+  /** What to show for the body in logs and `calls`, instead of the body itself (e.g. for file uploads). */
+  logBody?: unknown;
   fetch: FetchFn;
   timeoutMs: number;
 }
@@ -89,7 +91,7 @@ export async function sendRequest(req: HttpRequest): Promise<HttpResponse> {
     method: req.method,
     url: req.url,
     requestHeaders: maskSecrets(req.headers ?? {}) as Record<string, string>,
-    requestBody: maskSecrets(forLog(req.body)),
+    requestBody: maskSecrets(req.logBody ?? (typeof req.body === 'string' ? forLog(req.body) : undefined)),
   };
   callLog.getStore()?.push(call);
   const started = performance.now();

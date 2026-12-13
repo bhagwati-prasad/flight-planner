@@ -37,8 +37,8 @@ export interface SignatureV2Input {
   keyId: string;
   /** The full request URL. */
   url: string;
-  /** The exact body bytes that are sent. */
-  body: string;
+  /** The exact body that is sent, or null for a multipart/form-data upload (not hashed). */
+  body: string | null;
   /** Unix time in seconds. */
   timestamp: string;
   requestId: string;
@@ -54,7 +54,8 @@ export function stringToSignV2(input: SignatureV2Input): string {
     input.keyId,
     input.timestamp,
     input.requestId,
-    createHash('sha256').update(input.body, 'utf8').digest('hex'),
+    // File uploads (multipart/form-data) sign a fixed text instead of the body.
+    input.body === null ? 'UNSIGNED-PAYLOAD' : createHash('sha256').update(input.body, 'utf8').digest('hex'),
   ].join('\n');
 }
 
@@ -69,7 +70,7 @@ export interface V2Credentials {
 }
 
 /** The six X-PK-* headers for one request. Timestamp and request id are new every time. */
-export function signatureV2Headers(credentials: V2Credentials, url: string, body: string, now = Date.now()): Record<string, string> {
+export function signatureV2Headers(credentials: V2Credentials, url: string, body: string | null, now = Date.now()): Record<string, string> {
   const timestamp = String(Math.floor(now / 1000));
   const requestId = `${now}-${randomBytes(6).toString('hex')}`;
   return {
