@@ -1,0 +1,25 @@
+{
+  "name": "flight-planner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Simple Express app to test the PKFare and Amadeus flight booking APIs through one interface",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

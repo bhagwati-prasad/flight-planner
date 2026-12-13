@@ -1,0 +1,340 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { ProviderError } from '../src/booking/errors.ts';
+import type { Passenger, PricedOffer } from '../src/booking/types.ts';
+import { PkfareClient, readPkfareConfig, type PkfareConfig } from '../src/providers/pkfare/client.ts';
+import { PkfareProvider, type PkOfferRaw } from '../src/providers/pkfare/provider.ts';
+import { canonicalQuery, legacySign, signV2, stringToSignV2 } from '../src/providers/pkfare/signature.ts';
+import { fakeFetch, fixture, silenceLogs } from './helpers.ts';
+
+silenceLogs();
+
+const legacyConfig: PkfareConfig = {
+  baseUrl: 'https://api.pkfare.com',
+  auth: 'legacy',
+  partnerId: 'PARTNER',
+  partnerKey: 'KEY',
+  timeoutMs: 5000,
+};
+
+const v2Config: PkfareConfig = {
+  baseUrl: 'https://api.pkfare.com',
+  auth: 'v2',
+  partnerId: 'TestPartner+Id/Demo0000000000=',
+  keyId: 'k_20261113_ab12cd34',
+  secret: 'c2FtcGxlLXNlY3JldC1mb3ItZG9jcy1vbmx5LTAwMDA=',
+  timeoutMs: 5000,
+};
+
+function providerWith(routes: Parameters<typeof fakeFetch>[0], config = legacyConfig) {
+  const fake = fakeFetch(routes);
+  return { provider: new PkfareProvider(new PkfareClient(config, fake.fetch)), requests: fake.requests };
+}
+
+const roundTrip = {
+  legs: [
+    { origin: 'BKK', destination: 'HKT', date: '2026-12-28' },
+    { origin: 'HKT', destination: 'BKK', date: '2027-01-04' },
+  ],
+  passengers: { adults: 1, children: 0, infants: 0 },
+};
+
+describe('PKFare signature', () => {
+  it('legacy sign is MD5(partnerId + partnerKey)', () => {
+    assert.equal(legacySign('a', 'bc'), '900150983cd24fb0d6963f7d28e17f72'); // md5("abc")
+  });
+
+  it('matches the Signature V2 test vector from the docs', () => {
+    const input = {
+      secret: v2Config.secret!,
+      partnerId: v2Config.partnerId,
+      keyId: v2Config.keyId!,
+      timestamp: '1794560400',
+      requestId: '1794560400000-a1b2c3d4e5f6',
+      url: 'https://api.pkfare.com/json/shoppingV10',
+      body: '{"search":{"adults":1,"children":0,"infants":0,"nonstop":0,"airline":"","solutions":0,"tag":"","returnTagPrice":"Y","searchAirLegs":[{"cabinClass":"","departureDate":"2026-12-28","origin":"HKG","destination":"BKK","airline":""}]}}',
+    };
+    assert.equal(
+      stringToSignV2(input),
+      [
+        'PK2-HMAC-SHA256',
+        '/json/shoppingV10',
+        '',
+        'TestPartner+Id/Demo0000000000=',
+        'k_20261113_ab12cd34',
+        '1794560400',
+        '1794560400000-a1b2c3d4e5f6',
+        'e3e7a58d0803494e1d7cd8963f3c0e0142d5c760f9afe771d80ef44aee6566bf',
+      ].join('\n'),
+    );
+    assert.equal(signV2(input), 'Z9EwIUu0dLRhEVwZrXBLdwUpPIo9JXdQys5uYf/PO/E=');
+  });
+
+  it('builds canonical queries as in the docs table', () => {
+    assert.equal(canonicalQuery(''), '');
+    assert.equal(canonicalQuery('currency=CNY&language=en'), 'currency=CNY&language=en');
+    assert.equal(canonicalQuery('b=2&a=1'), 'a=1&b=2');
+    assert.equal(canonicalQuery('b=2&B=1'), 'B=1&b=2');
+    assert.equal(canonicalQuery('name=hello%20world'), 'name=hello%20world');
+    assert.equal(canonicalQuery('name=hello world'), 'name=hello%20world');
+    assert.equal(canonicalQuery('c=x+y'), 'c=x%2By');
+    assert.equal(canonicalQuery('a=Z&a=hello'), 'a=Z&a=hello');
+  });
+});
+
+describe('PKFare config', () => {
+  it('lists the variables still missing for the chosen auth mode', () => {
+    assert.deepEqual(readPkfareConfig({}).missing, ['PKFARE_PARTNER_ID', 'PKFARE_PARTNER_KEY']);
+    assert.deepEqual(readPkfareConfig({ PKFARE_AUTH: 'v2', PKFARE_PARTNER_ID: 'x' }).missing, ['PKFARE_KEY_ID', 'PKFARE_SECRET']);
+    assert.equal(readPkfareConfig({ PKFARE_PARTNER_ID: 'x', PKFARE_PARTNER_KEY: 'y' }).config?.baseUrl, 'https://api.pkfare.com');
+  });
+});
+
+describe('PKFare client', () => {
+  it('legacy auth puts partnerId and sign in the body, under the field name the endpoint uses', async () => {
+    const { provider, requests } = providerWith([['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })]]);
+    await provider.search(roundTrip);
+    assert.deepEqual(requests[0].body.authentication, { partnerId: 'PARTNER', sign: legacySign('PARTNER', 'KEY') });
+    assert.equal(requests[0].headers['X-PK-Signature'], undefined);
+  });
+
+  it('Signature V2 sends X-PK-* headers that sign the exact body, with no authentication object', async () => {
+    const { provider, requests } = providerWith([['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })]], v2Config);
+    await provider.search(roundTrip);
+    const req = requests[0];
+    assert.equal(req.body.authentication, undefined);
+    assert.equal(req.headers['X-PK-Auth-Version'], '2');
+    assert.equal(req.headers['X-PK-Partner-Id'], v2Config.partnerId);
+    assert.match(req.headers['X-PK-Timestamp'], /^\d{10}$/);
+    assert.match(req.headers['X-PK-Request-Id'], /^[A-Za-z0-9-]{16,128}$/);
+    const expected = signV2({
+      secret: v2Config.secret!,
+      partnerId: v2Config.partnerId,
+      keyId: v2Config.keyId!,
+      url: req.url,
+      body: req.rawBody!,
+      timestamp: req.headers['X-PK-Timestamp'],
+      requestId: req.headers['X-PK-Request-Id'],
+    });
+    assert.equal(req.headers['X-PK-Signature'], expected);
+  });
+
+  it('turns an errorCode other than "0" into a ProviderError', async () => {
+    const { provider } = providerWith([['shoppingV10', () => ({ body: fixture('pkfare/shopping-error-b013.json') })]]);
+    await assert.rejects(provider.search(roundTrip), (err: unknown) => {
+      assert.ok(err instanceof ProviderError);
+      assert.equal(err.code, 'B013');
+      assert.equal(err.status, 502);
+      return true;
+    });
+  });
+
+  it('adds advice for "PNR not ready" errors', async () => {
+    const { provider } = providerWith([
+      ['orderPricingV6', () => ({ body: { errorCode: 'B103', errorMsg: 'No airline PNR existed, please try again.', data: null } })],
+    ]);
+    await assert.rejects(provider.issueTicket('123'), /about 2 minutes/);
+  });
+});
+
+describe('PKFare booking flow', () => {
+  it('search maps solutions, flights and segments to offers', async () => {
+    const shopping = fixture('pkfare/shopping-roundtrip.json');
+    const { provider, requests } = providerWith([['shoppingV10', () => ({ body: shopping })]]);
+    const offers = await provider.search({ ...roundTrip, cabin: 'BUSINESS', nonStop: true });
+
+    const sent = requests[0].body.search;
+    assert.equal(sent.nonstop, 1);
+    assert.equal(sent.adults, 1);
+    assert.deepEqual(sent.searchAirLegs[1], { cabinClass: 'Business', origin: 'HKT', destination: 'BKK', departureDate: '2027-01-04' });
+
+    assert.equal(offers.length, 3);
+    const offer = offers[0];
+    const solution = shopping.data.solutions[0];
+    assert.equal(offer.provider, 'pkfare');
+    assert.equal(offer.itineraries.length, 2);
+    assert.deepEqual(offer.price, {
+      total: Math.round((solution.adtFare + solution.adtTax) * 100) / 100,
+      base: solution.adtFare,
+      taxes: solution.adtTax,
+      currency: 'USD',
+    });
+    assert.equal(offer.validatingCarrier, solution.platingCarrier);
+
+    const flight = shopping.data.flights.find((f: any) => f.flightId === solution.journeys.journey_0[0]);
+    const segment = shopping.data.segments.find((s: any) => s.segmentId === flight.segmengtIds[0]);
+    assert.deepEqual(offer.itineraries[0].segments[0], {
+      carrier: segment.airline,
+      flightNumber: segment.flightNum,
+      origin: segment.departure,
+      destination: segment.arrival,
+      departure: `${segment.strDepartureDate}T${segment.strDepartureTime}`,
+      arrival: `${segment.strArrivalDate}T${segment.strArrivalTime}`,
+      cabin: segment.cabinClass,
+      bookingClass: segment.bookingCode,
+      operatingCarrier: segment.opFltAirline || undefined,
+      aircraft: segment.equipment,
+      durationMinutes: segment.flightTime,
+    });
+    // raw keeps only this solution's own flights and segments
+    assert.equal((offer.raw as PkOfferRaw).flights.length, 2);
+  });
+
+  it('price sends the journeys with booking codes and returns a priced offer', async () => {
+    const { provider, requests } = providerWith([
+      ['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })],
+      ['precisePricing_V12', () => ({ body: fixture('pkfare/pricing-roundtrip.json') })],
+    ]);
+    const [offer] = await provider.search(roundTrip);
+    const priced = await provider.price(offer);
+
+    const sent = requests[1].body;
+    assert.ok(sent.Authentication, 'PrecisePricing uses "Authentication"');
+    const raw = offer.raw as PkOfferRaw;
+    assert.equal(sent.pricing.solutionId, raw.solution.solutionId);
+    assert.equal(sent.pricing.solutionKey, raw.solution.solutionKey);
+    assert.equal(sent.pricing.adults, 1);
+    const firstSegment = offer.itineraries[0].segments[0];
+    assert.deepEqual(sent.pricing.journeys.journey_0[0], {
+      airline: firstSegment.carrier,
+      flightNum: firstSegment.flightNumber,
+      arrival: firstSegment.destination,
+      arrivalDate: firstSegment.arrival.slice(0, 10),
+      arrivalTime: firstSegment.arrival.slice(11),
+      departure: firstSegment.origin,
+      departureDate: firstSegment.departure.slice(0, 10),
+      departureTime: firstSegment.departure.slice(11),
+      bookingCode: firstSegment.bookingClass,
+    });
+    assert.equal(sent.pricing.journeys.journey_1.length, offer.itineraries[1].segments.length);
+
+    assert.equal(priced.priced, true);
+    assert.equal(priced.documentRequired, false); // bookingWithoutCard = 1 in the example
+    assert.equal(priced.itineraries.length, 2);
+    assert.ok(priced.price.total > 0);
+  });
+
+  it('book numbers passengers, pairs the infant with the first adult and sends the priced fares', async () => {
+    const pricingFixture = fixture('pkfare/pricing-roundtrip.json');
+    const { provider, requests } = providerWith([
+      ['precisePricing_V12', () => ({ body: pricingFixture })],
+      ['preciseBooking_V8', () => ({ body: fixture('pkfare/booking.json') })],
+    ]);
+    const search = await providerWith([['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })]]).provider.search(
+      roundTrip,
+    );
+    const priced = await provider.price(search[0]);
+    const pricedWithInfant: PricedOffer = { ...priced, passengers: { adults: 1, children: 0, infants: 1 } };
+    const passengers: Passenger[] = [
+      { type: 'INF', firstName: 'Lucas', lastName: 'Walker', gender: 'M', dateOfBirth: '2026-01-01', nationality: 'SG' },
+      {
+        type: 'ADT',
+        firstName: 'James',
+        lastName: 'Walker',
+        gender: 'M',
+        dateOfBirth: '1990-01-01',
+        nationality: 'SG',
+        document: { number: 'E1234567', expiryDate: '2031-01-01', issuingCountry: 'SG' },
+      },
+    ];
+    const booking = await provider.book({
+      offer: pricedWithInfant,
+      passengers,
+      contact: { firstName: 'James', lastName: 'Walker', email: 'james@example.com', phoneCountryCode: '65', phone: '91234567' },
+    });
+
+    const sent = requests[1].body.booking;
+    assert.deepEqual(sent.passengers, [
+      {
+        passengerIndex: 1,
+        birthday: '1990-01-01',
+        firstName: 'James',
+        lastName: 'Walker',
+        nationality: 'SG',
+        psgType: 'ADT',
+        sex: 'M',
+        cardType: 'P',
+        cardNum: 'E1234567',
+        cardExpiredDate: '2031-01-01',
+      },
+      {
+        passengerIndex: 2,
+        birthday: '2026-01-01',
+        firstName: 'Lucas',
+        lastName: 'Walker',
+        nationality: 'SG',
+        psgType: 'INF',
+        sex: 'M',
+        associatedPassengerIndex: 1,
+      },
+    ]);
+    assert.deepEqual(sent.contact, { name: 'JamesWalker', email: 'james@example.com', telCode: '65', mobile: '91234567' });
+    const pricedSolution = pricingFixture.data.solution;
+    assert.equal(sent.solution.solutionId, pricedSolution.solutionId);
+    assert.equal(sent.solution.adtFare, pricedSolution.adtFare);
+    assert.deepEqual(sent.solution.multiTags, {});
+    assert.ok(sent.solution.journeys.journey_0.length > 0);
+
+    assert.equal(booking.id, '917132752968703001');
+    assert.equal(booking.pnr, 'WC7JP4');
+    assert.equal(booking.status, 'booked');
+    assert.equal(booking.passengers.length, 2);
+  });
+
+  it('issueTicket runs OrderPricing, then Ticketing with the PNR, then reads the order', async () => {
+    const { provider, requests } = providerWith([
+      ['orderPricingV6', () => ({ body: fixture('pkfare/order-pricing.json') })],
+      ['/json/ticketing', () => ({ body: fixture('pkfare/ticketing.json') })],
+      ['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail.json') })],
+    ]);
+    const booking = await provider.issueTicket('9169953203701');
+
+    assert.deepEqual(
+      requests.map((r) => r.path),
+      ['/json/orderPricingV6', '/json/ticketing', '/json/orderDetail/V14'],
+    );
+    assert.deepEqual(requests[0].body.orderPricing, { orderNum: '9169953203701' });
+    assert.deepEqual(requests[1].body.ticketing, { orderNum: '9169953203701', PNR: 'A8GS1Q' });
+    assert.ok(requests[1].body.authentication, 'Ticketing uses lowercase "authentication"');
+    assert.equal(booking.status, 'ticketing'); // ISS_PRC in the example
+    assert.ok((booking.raw as any).ticketing.payAmount);
+  });
+
+  it('getBooking reads originOrder (V14) and maps status, passengers and journeys', async () => {
+    const { provider, requests } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail.json') })]]);
+    const booking = await provider.getBooking('917863582953977101');
+
+    assert.deepEqual(requests[0].body.data, { orderNum: '917863582953977101', includeFields: 'passengers,journeys,solutions' });
+    assert.equal(booking.id, '917863582953977101');
+    assert.equal(booking.status, 'ticketing');
+    assert.equal(booking.providerStatus, 'ISS_PRC');
+    assert.equal(booking.pnr, 'QDDS5X');
+    assert.equal(booking.airlinePnr, undefined);
+    assert.deepEqual(booking.passengers, [{ type: 'ADT', firstName: 'Isaias', lastName: 'Bode', ticketNumbers: [] }]);
+    assert.equal(booking.itineraries.length, 2);
+    assert.equal(booking.itineraries[0].segments[0].departure, '2027-07-05T22:00');
+    assert.deepEqual(booking.price, { total: 6410.66, base: 3998, taxes: 2412.66, currency: 'CNY' });
+    assert.equal(booking.ticketingDeadline, '2026-08-10 12:38:00');
+  });
+
+  it('getBooking also reads the older flat shape, with infants and ticket numbers', async () => {
+    const { provider } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-infant.json') })]]);
+    const booking = await provider.getBooking('916711515478196501');
+    assert.equal(booking.status, 'ticketed');
+    assert.deepEqual(
+      booking.passengers.map((p) => [p.type, p.ticketNumbers]),
+      [
+        ['ADT', ['6476781']],
+        ['CHD', ['6476782']],
+        ['INF', ['6476783']],
+      ],
+    );
+  });
+
+  it('cancel calls CancelOrder with the order number', async () => {
+    const { provider, requests } = providerWith([['/json/cancel', () => ({ body: fixture('pkfare/cancel.json') })]]);
+    const result = await provider.cancel('917132752968703001');
+    assert.deepEqual(requests[0].body.cancel, { orderNum: '917132752968703001' });
+    assert.equal(result.status, 'cancelled');
+  });
+});

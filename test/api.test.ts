@@ -1,0 +1,226 @@
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, it } from 'node:test';
+import { createApp } from '../src/app.ts';
+import { createProviders } from '../src/providers/index.ts';
+import { legacySign } from '../src/providers/pkfare/signature.ts';
+import { fakeFetch, fixture, silenceLogs } from './helpers.ts';
+
+silenceLogs();
+
+// PKFare and Amadeus answer from doc fixtures; the mock provider needs nothing.
+const providerFetch = fakeFetch([
+  ['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })],
+  ['/v1/security/oauth2/token', () => ({ body: { access_token: 'secret-token', expires_in: 1799 } })],
+  ['/v2/shopping/flight-offers', () => ({ body: fixture('amadeus/search.json') })],
+]);
+const env = {
+  PKFARE_PARTNER_ID: 'PARTNER',
+  PKFARE_PARTNER_KEY: 'PARTNER-KEY',
+  AMADEUS_CLIENT_ID: 'CLIENT',
+  AMADEUS_CLIENT_SECRET: 'CLIENT-SECRET',
+};
+
+let base = '';
+let server: ReturnType<ReturnType<typeof createApp>['listen']>;
+
+before(async () => {
+  server = createApp(createProviders(env, providerFetch.fetch)).listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = `http://localhost:${(server.address() as AddressInfo).port}/api`;
+});
+
+after(() => server.close());
+
+async function call(method: string, path: string, body?: unknown) {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  return { status: res.status, json: (await res.json()) as any };
+}
+
+const oneWay = {
+  legs: [{ origin: 'sin', destination: 'bkk', date: '2027-02-10' }],
+  passengers: { adults: 1, children: 0, infants: 1 },
+};
+
+const passengers = [
+  {
+    type: 'ADT',
+    firstName: 'James',
+    lastName: 'Walker',
+    gender: 'M',
+    dateOfBirth: '1990-01-15',
+    nationality: 'sg',
+    document: { number: 'E1234567', expiryDate: '2031-01-01', issuingCountry: 'SG' },
+  },
+  {
+    type: 'INF',
+    firstName: 'Lucas',
+    lastName: 'Walker',
+    gender: 'M',
+    dateOfBirth: '2026-03-01',
+    nationality: 'SG',
+    document: { number: 'E7654321', expiryDate: '2031-01-01', issuingCountry: 'SG' },
+  },
+];
+const contact = { firstName: 'James', lastName: 'Walker', email: 'james@example.com', phoneCountryCode: '+65', phone: '9123 4567' };
+
+describe('REST API', () => {
+  it('lists the providers and whether they are configured', async () => {
+    const { status, json } = await call('GET', '/providers');
+    assert.equal(status, 200);
+    assert.deepEqual(
+      json.data.map((p: any) => [p.name, p.configured]),
+      [
+        ['pkfare', true],
+        ['amadeus', true],
+        ['mock', true],
+      ],
+    );
+  });
+
+  it('runs the whole flow with the mock provider: search, price, book, ticket, get', async () => {
+    const search = await call('POST', '/mock/search', oneWay);
+    assert.equal(search.status, 200);
+    assert.equal(search.json.data.length, 3);
+    assert.equal(search.json.data[0].itineraries[0].segments[0].origin, 'SIN');
+    assert.equal(search.json.calls.length, 1);
+
+    // The third mock offer changes price when priced.
+    const offer = search.json.data[2];
+    const priced = await call('POST', '/mock/price', { offerId: offer.id });
+    assert.equal(priced.status, 200);
+    assert.equal(priced.json.data.priced, true);
+    assert.equal(priced.json.data.priceChanged, true);
+    assert.equal(priced.json.data.previousPrice.total, offer.price.total);
+    assert.notEqual(priced.json.data.id, offer.id);
+
+    const unpriced = await call('POST', '/mock/bookings', { offerId: offer.id, passengers, contact });
+    assert.equal(unpriced.status, 400);
+    assert.match(unpriced.json.error.message, /Price the offer first/);
+
+    const booked = await call('POST', '/mock/bookings', { offerId: priced.json.data.id, passengers, contact });
+    assert.equal(booked.status, 200);
+    const booking = booked.json.data;
+    assert.equal(booking.status, 'booked');
+    assert.equal(booking.passengers.length, 2);
+
+    const ticketed = await call('POST', `/mock/bookings/${booking.id}/ticket`);
+    assert.equal(ticketed.json.data.status, 'ticketed');
+    assert.ok(ticketed.json.data.passengers.every((p: any) => p.ticketNumbers.length === 1));
+
+    const read = await call('GET', `/mock/bookings/${booking.id}`);
+    assert.equal(read.json.data.status, 'ticketed');
+
+    const cancel = await call('DELETE', `/mock/bookings/${booking.id}`);
+    assert.equal(cancel.status, 502);
+    assert.deepEqual(
+      { code: cancel.json.error.code, provider: cancel.json.error.provider },
+      { code: 'ALREADY_TICKETED', provider: 'mock' },
+    );
+  });
+
+  it('cancels a held booking', async () => {
+    const search = await call('POST', '/mock/search', { ...oneWay, passengers: { adults: 1 } });
+    const priced = await call('POST', '/mock/price', { offerId: search.json.data[1].id });
+    assert.equal(priced.json.data.documentRequired, false);
+    const booked = await call('POST', '/mock/bookings', {
+      offerId: priced.json.data.id,
+      passengers: [{ ...passengers[0], document: undefined }],
+      contact,
+    });
+    const cancel = await call('DELETE', `/mock/bookings/${booked.json.data.id}`);
+    assert.equal(cancel.status, 200);
+    assert.equal(cancel.json.data.status, 'cancelled');
+  });
+
+  it('rejects invalid input with every problem listed', async () => {
+    const { status, json } = await call('POST', '/mock/search', {
+      legs: [{ origin: 'SINGAPORE', destination: 'BKK', date: '2027-02-30' }],
+      passengers: { adults: 1, infants: 2 },
+      cabin: 'LUXURY',
+    });
+    assert.equal(status, 400);
+    assert.equal(json.error.code, 'INVALID_REQUEST');
+    assert.deepEqual(json.error.details, [
+      'legs[0].origin must be a 3-letter IATA code',
+      'legs[0].date must be a date as YYYY-MM-DD',
+      'passengers.infants cannot be more than adults',
+      'cabin must be one of ECONOMY, PREMIUM_ECONOMY, BUSINESS, FIRST',
+    ]);
+  });
+
+  it('checks passengers against the priced offer', async () => {
+    const search = await call('POST', '/mock/search', oneWay);
+    const priced = await call('POST', '/mock/price', { offerId: search.json.data[0].id });
+    const { status, json } = await call('POST', '/mock/bookings', {
+      offerId: priced.json.data.id,
+      passengers: [{ ...passengers[0], document: undefined }],
+      contact,
+    });
+    assert.equal(status, 400);
+    assert.ok(json.error.details.includes('passengers[0].document is required: this offer needs passport details'));
+    assert.ok(json.error.details.some((d: string) => d.startsWith('passengers must match the offer: 1 ADT, 0 CHD, 1 INF')));
+  });
+
+  it('returns clear errors for unknown providers, offers, routes and bad JSON', async () => {
+    const unknown = await call('GET', '/nope/bookings/1');
+    assert.equal(unknown.status, 404);
+    assert.equal(unknown.json.error.code, 'UNKNOWN_PROVIDER');
+
+    const offer = await call('POST', '/mock/price', { offerId: 'mock-missing' });
+    assert.equal(offer.status, 404);
+    assert.equal(offer.json.error.code, 'OFFER_NOT_FOUND');
+
+    const route = await call('GET', '/mock/whatever');
+    assert.equal(route.status, 404);
+
+    const badJson = await call('POST', '/mock/search', '{bad');
+    assert.equal(badJson.status, 400);
+  });
+
+  it('does not use an offer from one provider with another', async () => {
+    const search = await call('POST', '/mock/search', oneWay);
+    const { status } = await call('POST', '/pkfare/price', { offerId: search.json.data[0].id });
+    assert.equal(status, 404);
+  });
+
+  it('records provider calls with secrets masked', async () => {
+    const pk = await call('POST', '/pkfare/search', oneWay);
+    assert.equal(pk.status, 200);
+    assert.equal(pk.json.data.length, 3);
+    assert.equal(pk.json.calls[0].url, 'https://api.pkfare.com/json/shoppingV10');
+    assert.deepEqual(pk.json.calls[0].requestBody.authentication, { partnerId: 'PARTNER', sign: '***' });
+
+    const am = await call('POST', '/amadeus/search', oneWay);
+    assert.equal(am.status, 200);
+    assert.equal(am.json.calls[0].requestBody.client_secret, '***');
+    assert.equal(am.json.calls[0].responseBody.access_token, '***');
+    assert.equal(am.json.calls[1].requestHeaders.Authorization, '***');
+
+    const everything = JSON.stringify([pk.json, am.json]);
+    for (const secret of ['PARTNER-KEY', legacySign('PARTNER', 'PARTNER-KEY'), 'CLIENT-SECRET', 'secret-token']) {
+      assert.ok(!everything.includes(secret), `${secret} leaked`);
+    }
+  });
+
+  it('says which variables to set for a provider that is not configured', async () => {
+    const app = createApp(createProviders({}, providerFetch.fetch));
+    const local = app.listen(0);
+    await new Promise((resolve) => local.once('listening', resolve));
+    try {
+      const port = (local.address() as AddressInfo).port;
+      const res = await fetch(`http://localhost:${port}/api/amadeus/search`, { method: 'POST' });
+      const json = (await res.json()) as any;
+      assert.equal(res.status, 400);
+      assert.equal(json.error.code, 'PROVIDER_NOT_CONFIGURED');
+      assert.equal(json.error.provider, 'amadeus');
+      assert.deepEqual(json.error.details.missing, ['AMADEUS_CLIENT_ID', 'AMADEUS_CLIENT_SECRET']);
+    } finally {
+      local.close();
+    }
+  });
+});

@@ -1,0 +1,194 @@
+# Flight Planner: Project Plan
+
+A small Express app (Node 26, TypeScript run directly by Node, no build step) for testing the
+**PKFare** and **Amadeus** flight APIs through one shared booking interface.
+
+Status legend: **Done**, **To Do**, **Later** (planned but not in the first release).
+Points use a 1, 2, 3, 5, 8 scale.
+
+---
+
+## 1. Decisions
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Runtime | Node 26, TypeScript run directly by Node (`node src/server.ts`) | Node strips the types itself, so there is no build step and the interface is a real `interface`. Only type-only syntax: no `enum`, no `namespace`, no constructor parameter properties. |
+| Web framework | Express 5 | Async handlers and errors work without wrappers. |
+| Dependencies | `express` only. Dev: `typescript`, `@types/node`, `@types/express` (type checking only) | Keep it simple. Uses Node's built-in `fetch`, `node:crypto`, `node:test` and `--env-file`. |
+| Providers | `pkfare`, `amadeus`, `mock`, one provider per request | Each API is tested on its own. The mock lets the UI and tests run with no credentials. |
+| PKFare auth | Both legacy `sign = MD5(partnerId + partnerKey)` and Signature V2 (HMAC-SHA256 `X-PK-*` headers), chosen with `PKFARE_AUTH` | The account manager sets the mode per Partner ID. |
+| Amadeus | Enterprise (`test.travel.api.amadeus.com`), OAuth2 client credentials | This matches the swagger files in `docs/amadeus-api` and includes ticket issuance. |
+| State | Search and priced offers are kept in memory for 30 minutes. Bookings are not stored; they are always read from the provider. | No database. Restarting the server just means searching again. |
+| UI | One static HTML page with plain browser JavaScript, served by Express, calling the same REST API | Nothing to build. The page shows every provider request and response. |
+| Scope | Core flow first. Fare rules, ancillaries and void/refund are later epics. | You chose "core first, extras next". |
+
+## 2. The booking flow and how each provider maps to it
+
+`BookingProvider` (in `src/booking/types.ts`) is the shared interface:
+
+| Interface method | Meaning | PKFare API | Amadeus API |
+| --- | --- | --- | --- |
+| `search(request)` | Find offers | `POST /json/shoppingV10` | `POST /v2/shopping/flight-offers` |
+| `price(offer)` | Confirm the price and seats of one offer | `POST /json/precisePricing_V12` | `POST /v1/shopping/flight-offers/pricing` |
+| `book({offer, passengers, contact})` | Create a held booking (PNR) | `POST /json/preciseBooking_V8` | `POST /v1/booking/flight-orders` |
+| `issueTicket(bookingId)` | Pay and issue tickets | `POST /json/orderPricingV6`, then `POST /json/ticketing` (OrderPricing is mandatory before ticketing) | `POST /v1/booking/flight-orders/{id}/issuance` |
+| `getBooking(bookingId)` | Read the current state | `POST /json/orderDetail/V14` | `GET /v1/booking/flight-orders/{id}` |
+| `cancel(bookingId)` | Cancel an unticketed booking | `POST /json/cancel` | `DELETE /v1/booking/flight-orders/{id}` |
+
+Normalized booking status: `pending`, `booked`, `ticketing`, `ticketed`, `cancelled`, `failed`,
+`other`. The provider's own status is always returned too, as `providerStatus`.
+
+Every normalized object keeps the provider's original payload in `raw`, so the next step can
+send exactly what the provider expects and nothing gets lost in the mapping.
+
+## 3. REST API
+
+All responses look like `{ "data": ..., "calls": [...] }`. Errors look like
+`{ "error": { "code", "message", "provider", "details" }, "calls": [...] }`.
+`calls` lists every request made to the provider while handling the call (URL, status,
+time taken, request and response bodies, with secrets masked).
+
+| Method and path | Body | Returns |
+| --- | --- | --- |
+| `GET /api/providers` | | Providers and whether each one is configured |
+| `POST /api/:provider/search` | `SearchRequest` | `Offer[]` |
+| `POST /api/:provider/price` | `{ offerId }` | `PricedOffer` (with `priceChanged`) |
+| `POST /api/:provider/bookings` | `{ offerId, passengers, contact }` (`offerId` of a priced offer) | `Booking` |
+| `GET /api/:provider/bookings/:id` | | `Booking` |
+| `POST /api/:provider/bookings/:id/ticket` | | `Booking` |
+| `DELETE /api/:provider/bookings/:id` | | `CancelResult` |
+
+---
+
+## 4. Epics and stories
+
+### FP-E1: Project foundation (Done)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-1 | As a developer, I can install and start the app with Node 26 and one command. | 2 | Done |
+| FP-2 | As a developer, I configure credentials in a `.env` file, with a documented `.env.example`. | 1 | Done |
+| FP-3 | As a developer, I get consistent JSON errors, including provider error codes. | 2 | Done |
+| FP-4 | As a developer, I can run type checking and tests with `npm run check`. | 2 | Done |
+
+Acceptance criteria:
+- FP-1: `npm install && npm start` serves the app on `PORT` (default 3000). `engines.node` is `>=26`. `.nvmrc` pins 26.
+- FP-2: Node's `--env-file-if-exists=.env` loads the file, so there is no dotenv dependency. A missing variable for a provider marks that provider "not configured" and says which variable is missing; it does not crash the server.
+- FP-3: Invalid input gives 400 with a readable message. Provider errors give 502 with the provider's own code and message (for example PKFare `B003 Illegal sign`). An unknown provider gives 404.
+- FP-4: `npm run typecheck` (`tsc --noEmit`) and `npm test` (`node --test`) both pass.
+
+### FP-E2: Booking interface and REST API (Done)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-5 | Define normalized models (`SearchRequest`, `Offer`, `PricedOffer`, `Passenger`, `Contact`, `Booking`) and the `BookingProvider` interface. | 3 | Done |
+| FP-6 | Provider registry: build each provider from the environment and report which ones are configured. | 2 | Done |
+| FP-7 | In-memory offer store with a 30-minute expiry, so clients pass short `offerId`s instead of whole offers. | 2 | Done |
+| FP-8 | REST routes for search, price, book, get, ticket and cancel, with input validation. | 3 | Done |
+| FP-9 | Record each provider HTTP call (request, response, status, time) and return it as `calls`, with secrets masked. | 3 | Done |
+
+Acceptance criteria:
+- FP-5: Providers only import from `src/booking`, never from each other. Passenger types are `ADT`, `CHD` and `INF`. Infants are paired with adults in order: the first infant travels with the first adult.
+- FP-7: Booking requires an offer that was priced first. An expired or unknown `offerId` gives 404 "offer not found or expired, search again".
+- FP-8: Searches allow 1 or 2 legs (one-way, return or open-jaw), 1 to 9 seated passengers, infants no more than adults, IATA codes of 3 letters, and dates as `YYYY-MM-DD`.
+- FP-9: The PKFare `sign`, Signature V2 headers, Amadeus `client_secret` and bearer token never appear in `calls` or in logs.
+
+### FP-E3: Mock provider (Done)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-10 | As a tester, I can run the whole flow with no credentials, using made-up but realistic data. | 3 | Done |
+
+Acceptance criteria:
+- Search returns 3 offers for the requested legs. Pricing the third offer changes its price, so the UI's price-change warning can be seen.
+- Book, then ticket, then get and cancel all work and change status as a real provider would: `booked`, then `ticketed` with ticket numbers, or `cancelled`. Cancelling a ticketed booking fails, as it would with a real provider.
+
+### FP-E4: PKFare provider (Done; not yet tested against the live sandbox)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-11 | PKFare HTTP client with legacy MD5 `sign` authentication. | 2 | Done |
+| FP-12 | Signature V2 (HMAC-SHA256 `X-PK-*` headers), checked against the test vector in the docs. | 3 | Done |
+| FP-13 | Search: Shopping V10 to `Offer[]` (solutions, then flights, then segments). | 3 | Done |
+| FP-14 | Price: PrecisePricing V12, including the `documentRequired` flag (`bookingWithoutCard`). | 3 | Done |
+| FP-15 | Book: PreciseBooking V8 (passengers, passports, contact). | 3 | Done |
+| FP-16 | Ticket: OrderPricing V6, then Ticketing, then OrderDetail to return the new state. | 3 | Done |
+| FP-17 | Get booking: OrderDetail V14, with order status mapped to normalized status. | 2 | Done |
+| FP-18 | Cancel: CancelOrder. | 1 | Done |
+| FP-19 | Run the full flow in the PKFare sandbox (recommended test airlines: AK, UO, TG) and fix any mapping problems. | 3 | To Do (needs your credentials) |
+
+Acceptance criteria:
+- Any response with `errorCode` other than `"0"` becomes a provider error with that code and message.
+- Total price = (fare + tax + `tktFee`) × passengers of each type, plus `platformServiceFee` and `merchantFee`, as in "Price Breakdown Explanation".
+- If OrderPricing fails with B103, B107 or B109 (the PNR is not ready yet), the error says to retry in about two minutes, as the docs advise.
+- Unit tests cover the signature test vector and every request and response mapping, using a fake `fetch`.
+
+### FP-E5: Amadeus provider (Done; not yet tested against the live test environment)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-20 | OAuth2 client-credentials token, cached until shortly before it expires. | 2 | Done |
+| FP-21 | Search: Flight Offers Search v2 (POST with `X-HTTP-Method-Override: GET`) to `Offer[]`. | 3 | Done |
+| FP-22 | Price: Flight Offers Price, including `bookingRequirements` mapped to `documentRequired`. | 2 | Done |
+| FP-23 | Book: Flight Create Orders (travelers, documents, contact). | 3 | Done |
+| FP-24 | Ticket: Flight Order Issue, with the form of payment set by `AMADEUS_PAYMENT_METHOD` (default `CASH`). | 2 | Done |
+| FP-25 | Get booking (Flight Order Management GET) and cancel (DELETE). | 2 | Done |
+| FP-26 | Run the full flow in the Amadeus Enterprise test environment and fix any mapping problems (office ID, ticketing agreement, form of payment). | 3 | To Do (needs your credentials) |
+
+Acceptance criteria:
+- Amadeus `errors[]` responses become provider errors (code, title and detail).
+- A 401 response clears the cached token and retries once.
+- Traveler IDs in the order match the `travelerPricings` of the priced offer.
+- Unit tests cover the token cache and every request and response mapping, using a fake `fetch`.
+
+### FP-E6: Test web page (Done)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-27 | Choose a provider and search (one-way or return, passengers, cabin, non-stop). | 2 | Done |
+| FP-28 | See offers, then select one to price it, with a warning when the price changed. | 2 | Done |
+| FP-29 | Passenger and contact form generated from the passenger counts, with a "Fill test data" button. | 3 | Done |
+| FP-30 | Booking panel with Refresh, Issue ticket and Cancel, plus a "look up a booking by ID" box. | 2 | Done |
+| FP-31 | "Provider calls" panel showing every request and response from the last action. | 2 | Done |
+
+### FP-E7: Fare rules and penalties (Later)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-32 | Add an optional `getFareRules(offer)` to the interface. The route returns 501 for providers that lack it. | 2 | Later |
+| FP-33 | PKFare: Penalty V4. | 3 | Later |
+| FP-34 | Amadeus: pricing with `include=detailed-fare-rules`. | 3 | Later |
+| FP-35 | UI: "Fare rules" button on a priced offer. | 1 | Later |
+
+### FP-E8: Ancillaries: bags and seats (Later)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-36 | Add optional `getAncillaries(offer)` and an `ancillaries` field on `BookRequest` to the interface. | 3 | Later |
+| FP-37 | PKFare: AncillaryPricing V7, and ancillaries inside PreciseBooking (`ancillaryAvailability` from pricing). | 5 | Later |
+| FP-38 | Amadeus: pricing with `include=bags`, Seatmap Display, and bags and seats in the order. The SeatMap spec is not in `docs/` yet. | 5 | Later |
+| FP-39 | UI: choose bags and seats per passenger before booking. | 3 | Later |
+
+### FP-E9: Void and refund (Later)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-40 | Add optional `voidTicket(bookingId)` and `refund(bookingId)` to the interface. | 2 | Later |
+| FP-41 | PKFare: VoidRequest, plus CheckRefund, RefundPricing and RefundRequest. | 5 | Later |
+| FP-42 | Amadeus: not in the provided specs. The route returns 501 until a spec is supplied. | 1 | Later |
+| FP-43 | UI: Void and Refund buttons, shown when the provider supports them. | 1 | Later |
+
+---
+
+## 5. Risks and open questions
+
+1. **No live calls from the development container.** PKFare and Amadeus hosts are not reachable
+   from the cloud session this was built in. Both providers are tested against the request and
+   response shapes in `docs/` using a fake `fetch`. FP-19 and FP-26 need to be run on your machine.
+2. **PKFare production host.** The docs only give `https://api.pkfare.com` (sandbox). Production
+   is issued after UAT, so it is configurable (`PKFARE_BASE_URL`).
+3. **Amadeus Enterprise settings.** Some offices need a `queuingOfficeId`, a ticketing
+   agreement, or a different form of payment at issuance. Only the form of payment is
+   configurable for now. Others will be added in FP-26 if your office needs them.
+4. **Duplicate bookings (PKFare B029).** PKFare refuses a second booking of the same flight for
+   the same passengers. Cancel the first booking before re-testing.

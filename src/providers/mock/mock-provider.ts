@@ -1,0 +1,192 @@
+// A pretend provider with made-up data, so the whole flow works without credentials.
+// It behaves like a real one: pricing the third offer changes its price, tickets are
+// only issued for held bookings, and ticketed bookings cannot be cancelled.
+
+import { randomInt } from 'node:crypto';
+import { ProviderError } from '../../booking/errors.ts';
+import type {
+  BookRequest,
+  Booking,
+  BookingProvider,
+  CancelResult,
+  Itinerary,
+  Offer,
+  PricedOffer,
+  SearchRequest,
+} from '../../booking/types.ts';
+import { callLog } from '../../http.ts';
+
+interface MockRaw {
+  offerNumber: number;
+  repriced: boolean;
+}
+
+const CARRIERS = ['ZZ', 'ZY', 'ZX'];
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** Adds minutes to a local "YYYY-MM-DDTHH:mm" time. */
+function addMinutes(local: string, minutes: number): string {
+  const date = new Date(`${local}:00Z`);
+  date.setUTCMinutes(date.getUTCMinutes() + minutes);
+  return date.toISOString().slice(0, 16);
+}
+
+function randomLetters(length: number): string {
+  return Array.from({ length }, () => String.fromCharCode(65 + randomInt(26))).join('');
+}
+
+function randomDigits(length: number): string {
+  return Array.from({ length }, () => randomInt(10)).join('');
+}
+
+/** Shows the mock's work in the "provider calls" list, like a real HTTP call. */
+function record(operation: string, request: unknown, response: unknown) {
+  callLog.getStore()?.push({
+    provider: 'mock',
+    method: 'MOCK',
+    url: `mock://${operation}`,
+    status: 200,
+    ms: 0,
+    requestBody: request,
+    responseBody: response,
+  });
+}
+
+export class MockProvider implements BookingProvider {
+  readonly name = 'mock';
+  readonly #bookings = new Map<string, Booking>();
+
+  async search(request: SearchRequest): Promise<Offer[]> {
+    const { adults, children, infants } = request.passengers;
+    const offers: Offer[] = [];
+    for (let n = 0; n < 3; n++) {
+      const carrier = CARRIERS[n];
+      const stops = n === 1 ? 1 : 0;
+      if (request.nonStop && stops > 0) continue;
+
+      const itineraries: Itinerary[] = request.legs.map((leg, legIndex) => {
+        const start = `${leg.date}T${['08:00', '13:30', '21:15'][n]}`;
+        const flightNumber = String(100 + n * 10 + legIndex);
+        if (stops === 0) {
+          return {
+            durationMinutes: 185,
+            segments: [
+              {
+                carrier,
+                flightNumber,
+                origin: leg.origin,
+                destination: leg.destination,
+                departure: start,
+                arrival: addMinutes(start, 185),
+                cabin: request.cabin ?? 'ECONOMY',
+                bookingClass: 'Y',
+                aircraft: '320',
+                durationMinutes: 185,
+              },
+            ],
+          };
+        }
+        const landing = addMinutes(start, 95);
+        const onward = addMinutes(landing, 70);
+        return {
+          durationMinutes: 95 + 70 + 120,
+          segments: [
+            { carrier, flightNumber, origin: leg.origin, destination: 'HUB', departure: start, arrival: landing, cabin: request.cabin ?? 'ECONOMY', bookingClass: 'M', aircraft: '738', durationMinutes: 95 },
+            { carrier, flightNumber: String(Number(flightNumber) + 500), origin: 'HUB', destination: leg.destination, departure: onward, arrival: addMinutes(onward, 120), cabin: request.cabin ?? 'ECONOMY', bookingClass: 'M', aircraft: '738', durationMinutes: 120 },
+          ],
+        };
+      });
+
+      const perAdult = [240, 180, 210][n] * request.legs.length;
+      const base = round2(perAdult * adults + perAdult * 0.75 * children + perAdult * 0.1 * infants);
+      const taxes = 45 * request.legs.length * (adults + children);
+      offers.push({
+        id: `mock-${n + 1}`,
+        provider: this.name,
+        itineraries,
+        price: { total: round2(base + taxes), base, taxes, currency: 'USD' },
+        passengers: { ...request.passengers },
+        validatingCarrier: carrier,
+        seatsLeft: 9 - n * 3,
+        raw: { offerNumber: n + 1, repriced: false } satisfies MockRaw,
+      });
+    }
+    record('search', request, { offers: offers.length });
+    return offers;
+  }
+
+  async price(offer: Offer): Promise<PricedOffer> {
+    const raw = offer.raw as MockRaw;
+    // The third offer "sells out" its fare class, so pricing finds a dearer one.
+    const changes = raw.offerNumber === 3 && !raw.repriced;
+    const total = changes ? round2(offer.price.total * 1.08) : offer.price.total;
+    const priced: PricedOffer = {
+      ...offer,
+      price: { ...offer.price, total },
+      raw: { ...raw, repriced: true } satisfies MockRaw,
+      priced: true,
+      documentRequired: raw.offerNumber !== 2,
+    };
+    record('price', { offer: raw }, { total, currency: priced.price.currency, documentRequired: priced.documentRequired });
+    return priced;
+  }
+
+  async book({ offer, passengers, contact }: BookRequest): Promise<Booking> {
+    const deadline = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    const booking: Booking = {
+      provider: this.name,
+      id: `MOCK${randomDigits(8)}`,
+      status: 'booked',
+      providerStatus: 'HELD',
+      pnr: randomLetters(6),
+      airlinePnr: randomLetters(6),
+      passengers: passengers.map((p) => ({ type: p.type, firstName: p.firstName, lastName: p.lastName, ticketNumbers: [] })),
+      itineraries: offer.itineraries,
+      price: offer.price,
+      ticketingDeadline: deadline,
+      raw: { contact },
+    };
+    this.#bookings.set(booking.id, booking);
+    record('book', { offer: offer.raw, passengers, contact }, { id: booking.id, pnr: booking.pnr });
+    return structuredClone(booking);
+  }
+
+  async issueTicket(bookingId: string): Promise<Booking> {
+    const booking = this.#find(bookingId);
+    if (booking.status !== 'booked') {
+      throw new ProviderError(this.name, 'INVALID_STATUS', `Booking ${bookingId} is ${booking.status}; only held bookings can be ticketed`);
+    }
+    booking.status = 'ticketed';
+    booking.providerStatus = 'TICKETED';
+    for (const passenger of booking.passengers) passenger.ticketNumbers = [`999-${randomDigits(10)}`];
+    record('ticket', { bookingId }, { status: booking.providerStatus });
+    return structuredClone(booking);
+  }
+
+  async getBooking(bookingId: string): Promise<Booking> {
+    const booking = this.#find(bookingId);
+    record('get', { bookingId }, { status: booking.providerStatus });
+    return structuredClone(booking);
+  }
+
+  async cancel(bookingId: string): Promise<CancelResult> {
+    const booking = this.#find(bookingId);
+    if (booking.status === 'ticketed') {
+      throw new ProviderError(this.name, 'ALREADY_TICKETED', 'Ticketed bookings cannot be cancelled. Void or refund them instead.');
+    }
+    if (booking.status === 'cancelled') {
+      throw new ProviderError(this.name, 'ALREADY_CANCELLED', `Booking ${bookingId} is already cancelled`);
+    }
+    booking.status = 'cancelled';
+    booking.providerStatus = 'CANCELLED';
+    record('cancel', { bookingId }, { status: booking.providerStatus });
+    return { provider: this.name, id: bookingId, status: 'cancelled', raw: { status: booking.providerStatus } };
+  }
+
+  #find(bookingId: string): Booking {
+    const booking = this.#bookings.get(bookingId);
+    if (!booking) throw new ProviderError(this.name, 'NOT_FOUND', `No booking ${bookingId}`);
+    return booking;
+  }
+}

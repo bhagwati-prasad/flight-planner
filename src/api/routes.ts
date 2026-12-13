@@ -1,0 +1,119 @@
+// REST API: one set of routes for every provider, e.g. POST /api/pkfare/search.
+// Responses are { data, calls } on success and { error, calls } on failure, where
+// `calls` lists the requests this app made to the provider.
+
+import { Router, type Request, type Response } from 'express';
+import { AppError, NotConfiguredError, NotFoundError, ValidationError } from '../booking/errors.ts';
+import type { BookingProvider, Offer, PricedOffer, Price } from '../booking/types.ts';
+import { callLog, type ProviderCall } from '../http.ts';
+import type { ProviderEntry } from '../providers/index.ts';
+import { OfferStore } from './offer-store.ts';
+import { parseBookingDetails, parseOfferId, parseSearchRequest } from './validate.ts';
+
+export function sendError(res: Response, err: unknown, calls: ProviderCall[] = []) {
+  if (err instanceof AppError) {
+    const { code, message, provider, details } = err;
+    res.status(err.status).json({ error: { code, message, provider, details }, calls });
+    return;
+  }
+  // express.json() errors, e.g. a body that is not valid JSON
+  const status = (err as { status?: number })?.status;
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    res.status(status).json({ error: { code: 'INVALID_REQUEST', message: (err as Error).message }, calls });
+    return;
+  }
+  console.error(err);
+  res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: (err as Error)?.message ?? String(err) }, calls });
+}
+
+function samePrice(a: Price, b: Price): boolean {
+  return a.currency === b.currency && Math.abs(a.total - b.total) < 0.005;
+}
+
+function isPriced(offer: Offer): offer is PricedOffer {
+  return (offer as PricedOffer).priced === true;
+}
+
+type Handler = (provider: BookingProvider, req: Request) => Promise<unknown>;
+
+export function createApiRouter(providers: ProviderEntry[], store = new OfferStore()): Router {
+  const router = Router();
+  const byName = new Map(providers.map((entry) => [entry.name, entry]));
+
+  /** Runs a handler for the provider in the URL and records its provider calls. */
+  const handle = (fn: Handler) => async (req: Request, res: Response) => {
+    const calls: ProviderCall[] = [];
+    try {
+      const name = String(req.params.provider);
+      const entry = byName.get(name);
+      if (!entry) {
+        throw new NotFoundError('UNKNOWN_PROVIDER', `Unknown provider "${name}". Use one of: ${[...byName.keys()].join(', ')}`);
+      }
+      const provider = entry.provider;
+      if (!provider) throw new NotConfiguredError(entry.name, entry.label, entry.missing);
+      const data = await callLog.run(calls, () => fn(provider, req));
+      res.json({ data, calls });
+    } catch (err) {
+      sendError(res, err, calls);
+    }
+  };
+
+  const findOffer = (provider: BookingProvider, offerId: string): Offer => {
+    const offer = store.get(offerId);
+    if (!offer || offer.provider !== provider.name) {
+      throw new NotFoundError('OFFER_NOT_FOUND', `Offer "${offerId}" not found or expired. Search again.`);
+    }
+    return offer;
+  };
+
+  router.get('/providers', (_req, res) => {
+    const data = providers.map(({ name, label, provider, missing }) => ({ name, label, configured: !!provider, missing }));
+    res.json({ data });
+  });
+
+  router.post(
+    '/:provider/search',
+    handle(async (provider, req) => {
+      const offers = await provider.search(parseSearchRequest(req.body));
+      return offers.map((offer) => store.add(offer));
+    }),
+  );
+
+  router.post(
+    '/:provider/price',
+    handle(async (provider, req) => {
+      const offer = findOffer(provider, parseOfferId(req.body));
+      const priced = store.add(await provider.price(offer));
+      return { ...priced, priceChanged: !samePrice(offer.price, priced.price), previousPrice: offer.price };
+    }),
+  );
+
+  router.post(
+    '/:provider/bookings',
+    handle(async (provider, req) => {
+      const offer = findOffer(provider, parseOfferId(req.body));
+      if (!isPriced(offer)) {
+        throw new ValidationError('Price the offer first (POST /api/:provider/price), then book with the offerId it returns');
+      }
+      const { passengers, contact } = parseBookingDetails(req.body, offer);
+      return provider.book({ offer, passengers, contact });
+    }),
+  );
+
+  router.get(
+    '/:provider/bookings/:id',
+    handle((provider, req) => provider.getBooking(String(req.params.id))),
+  );
+
+  router.post(
+    '/:provider/bookings/:id/ticket',
+    handle((provider, req) => provider.issueTicket(String(req.params.id))),
+  );
+
+  router.delete(
+    '/:provider/bookings/:id',
+    handle((provider, req) => provider.cancel(String(req.params.id))),
+  );
+
+  return router;
+}

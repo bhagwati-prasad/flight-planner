@@ -1,0 +1,463 @@
+// Test page for the booking flow. Plain browser JavaScript, no build step.
+// Every action calls the app's REST API (/api/:provider/...) and shows the provider calls it made.
+
+const $ = (selector) => document.querySelector(selector);
+
+const state = {
+  provider: 'mock',
+  /** The priced offer being booked. */
+  priced: null,
+  /** The booking on screen. */
+  booking: null,
+};
+
+// ---------- small helpers ----------
+
+/** Creates an element. Text is always inserted as text, never as HTML. */
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else if (key === 'class') el.className = value;
+    else el.setAttribute(key, value === true ? '' : value);
+  }
+  for (const child of children.flat()) {
+    if (child === undefined || child === null || child === false) continue;
+    el.append(child instanceof Node ? child : String(child));
+  }
+  return el;
+}
+
+function addDays(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function yearsAgo(years) {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - years);
+  return d.toISOString().slice(0, 10);
+}
+
+function formatMoney(price) {
+  if (!price) return '';
+  return `${price.currency} ${Number(price.total).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatMinutes(minutes) {
+  if (!minutes && minutes !== 0) return '';
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+}
+
+function formatTime(local) {
+  if (!local) return '';
+  const [date, time] = local.split('T');
+  const d = new Date(`${date}T00:00:00Z`);
+  const day = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return `${day} ${time ?? ''}`;
+}
+
+function json(value) {
+  return JSON.stringify(value, null, 2);
+}
+
+/** A collapsible JSON block, rendered only when opened (search responses can be large). */
+function jsonDetails(label, value) {
+  if (value === undefined) return null;
+  const pre = h('pre');
+  const details = h('details', {}, h('summary', {}, label), pre);
+  details.addEventListener('toggle', () => {
+    if (details.open && !pre.textContent) pre.textContent = json(value);
+  });
+  return details;
+}
+
+// ---------- API calls ----------
+
+class ApiError extends Error {}
+
+function showError(error) {
+  const box = $('#error');
+  if (!error) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  box.replaceChildren(
+    h(
+      'div',
+      {},
+      h('strong', {}, `${error.provider ? `${error.provider} ` : ''}${error.code}: `),
+      error.message,
+      Array.isArray(error.details) ? null : jsonDetails('Details', error.details),
+    ),
+  );
+}
+
+function showCalls(title, calls) {
+  const list = calls.map((call) =>
+    h(
+      'div',
+      { class: 'call' },
+      h(
+        'div',
+        { class: 'call-head' },
+        h('span', { class: `status ${call.status && call.status < 400 ? 'ok' : 'bad'}` }, call.status ?? 'failed'),
+        h('span', {}, `${call.method} ${call.url}`),
+        h('span', { class: 'muted' }, call.ms !== undefined ? `${call.ms} ms` : ''),
+      ),
+      call.error ? h('div', { class: 'muted' }, call.error) : null,
+      jsonDetails('Request headers', call.requestHeaders),
+      jsonDetails('Request body', call.requestBody),
+      jsonDetails('Response body', call.responseBody),
+    ),
+  );
+  $('#calls').replaceChildren(h('h3', {}, title), ...(list.length ? list : [h('p', { class: 'muted' }, 'No provider calls.')]));
+}
+
+async function api(method, path, body) {
+  showError(null);
+  const buttons = [...document.querySelectorAll('button')];
+  buttons.forEach((b) => (b.disabled = true));
+  try {
+    const res = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const payload = await res.json().catch(() => ({ error: { code: `HTTP_${res.status}`, message: 'The server did not return JSON' } }));
+    showCalls(`${method} ${path}`, payload.calls ?? []);
+    if (payload.error) {
+      showError(payload.error);
+      throw new ApiError(payload.error.message);
+    }
+    return payload.data;
+  } catch (err) {
+    if (!(err instanceof ApiError)) showError({ code: 'NETWORK', message: err.message });
+    throw err;
+  } finally {
+    buttons.forEach((b) => (b.disabled = false));
+  }
+}
+
+const providerPath = (path) => `/api/${state.provider}${path}`;
+
+// ---------- rendering ----------
+
+function renderItinerary(itinerary, index, count) {
+  const label = count === 2 ? (index === 0 ? 'Outbound' : 'Return') : `Leg ${index + 1}`;
+  const stops = itinerary.segments.length - 1;
+  return h(
+    'div',
+    { class: 'itinerary' },
+    h('div', { class: 'muted' }, `${label} · ${formatMinutes(itinerary.durationMinutes)} · ${stops === 0 ? 'non-stop' : `${stops} stop${stops > 1 ? 's' : ''}`}`),
+    itinerary.segments.map((s) =>
+      h(
+        'div',
+        { class: 'seg' },
+        h('b', {}, `${s.carrier}${s.flightNumber}`),
+        ` ${s.origin} ${formatTime(s.departure)} → ${s.destination} ${formatTime(s.arrival)}`,
+        h('span', { class: 'muted' }, [s.cabin, s.bookingClass && `class ${s.bookingClass}`, s.operatingCarrier && s.operatingCarrier !== s.carrier && `operated by ${s.operatingCarrier}`].filter(Boolean).map((x) => ` · ${x}`).join('')),
+      ),
+    ),
+  );
+}
+
+function renderOffers(offers) {
+  if (!offers.length) {
+    $('#offers').replaceChildren(h('p', { class: 'muted' }, 'No offers found.'));
+    return;
+  }
+  $('#offers').replaceChildren(
+    h('p', { class: 'muted' }, `${offers.length} offers. Select one to confirm its price.`),
+    ...offers.map((offer) =>
+      h(
+        'div',
+        { class: 'offer' },
+        h('div', {}, offer.itineraries.map((it, i) => renderItinerary(it, i, offer.itineraries.length))),
+        h(
+          'div',
+          { class: 'price' },
+          h('strong', {}, formatMoney(offer.price)),
+          h('div', { class: 'muted' }, [offer.validatingCarrier, offer.seatsLeft && `${offer.seatsLeft} seats`].filter(Boolean).join(' · ')),
+          h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => priceOffer(offer.id) }, 'Select')),
+          jsonDetails('Raw offer', offer.raw),
+        ),
+      ),
+    ),
+  );
+}
+
+const TYPE_NAMES = { ADT: 'Adult', CHD: 'Child', INF: 'Infant' };
+
+function passengerFieldset(type, n, documentRequired) {
+  const prefix = `${type}${n}`;
+  return h(
+    'fieldset',
+    { 'data-type': type, 'data-prefix': prefix },
+    h('legend', {}, `${TYPE_NAMES[type]} ${n}`),
+    h(
+      'div',
+      { class: 'grid' },
+      h('label', {}, 'First name', h('input', { name: `${prefix}.firstName`, required: true })),
+      h('label', {}, 'Last name', h('input', { name: `${prefix}.lastName`, required: true })),
+      h('label', {}, 'Gender', h('select', { name: `${prefix}.gender` }, h('option', { value: 'M' }, 'Male'), h('option', { value: 'F' }, 'Female'))),
+      h('label', {}, 'Date of birth', h('input', { name: `${prefix}.dateOfBirth`, type: 'date', required: true })),
+      h('label', {}, 'Nationality', h('input', { name: `${prefix}.nationality`, maxlength: 2, placeholder: 'SG', required: true })),
+      h('label', {}, `Passport number${documentRequired ? '' : ' (optional)'}`, h('input', { name: `${prefix}.docNumber`, required: documentRequired })),
+      h('label', {}, 'Passport expiry', h('input', { name: `${prefix}.docExpiry`, type: 'date', required: documentRequired })),
+      h('label', {}, 'Issuing country', h('input', { name: `${prefix}.docCountry`, maxlength: 2, placeholder: 'SG', required: documentRequired })),
+    ),
+  );
+}
+
+function renderPriced(offer) {
+  $('#priced-section').hidden = false;
+  const notes = [];
+  if (offer.priceChanged) {
+    notes.push(h('div', { class: 'notice' }, `The price changed from ${formatMoney(offer.previousPrice)} to ${formatMoney(offer.price)}. Book only if the new price is fine.`));
+  }
+  $('#priced').replaceChildren(
+    ...notes,
+    h(
+      'div',
+      { class: 'offer' },
+      h('div', {}, offer.itineraries.map((it, i) => renderItinerary(it, i, offer.itineraries.length))),
+      h(
+        'div',
+        { class: 'price' },
+        h('strong', {}, formatMoney(offer.price)),
+        h('div', { class: 'muted' }, offer.documentRequired ? 'Passport details required' : 'Passport details optional'),
+        offer.lastTicketingDate ? h('div', { class: 'muted' }, `Ticket by ${offer.lastTicketingDate}`) : null,
+        jsonDetails('Raw priced offer', offer.raw),
+      ),
+    ),
+  );
+
+  // Keep what was typed when the same passengers are priced again.
+  const current = $('#passenger-fields').dataset.offerKey;
+  const key = json(offer.passengers);
+  if (current === key) return;
+  $('#passenger-fields').dataset.offerKey = key;
+  const sets = [];
+  const { adults, children, infants } = offer.passengers;
+  for (let i = 1; i <= adults; i++) sets.push(passengerFieldset('ADT', i, offer.documentRequired));
+  for (let i = 1; i <= children; i++) sets.push(passengerFieldset('CHD', i, offer.documentRequired));
+  for (let i = 1; i <= infants; i++) sets.push(passengerFieldset('INF', i, offer.documentRequired));
+  $('#passenger-fields').replaceChildren(...sets);
+}
+
+function renderBooking(booking) {
+  state.booking = booking;
+  const isCancelled = booking.status === 'cancelled';
+  const facts = [
+    ['Booking id', booking.id],
+    ['Status', h('span', {}, h('span', { class: `badge ${booking.status}` }, booking.status), booking.providerStatus ? h('span', { class: 'muted' }, ` (${booking.providerStatus})`) : null)],
+    ['PNR', booking.pnr],
+    ['Airline PNR', booking.airlinePnr],
+    ['Price', formatMoney(booking.price)],
+    ['Ticket by', booking.ticketingDeadline],
+  ].filter(([, value]) => value);
+
+  $('#booking').replaceChildren(
+    h('dl', { class: 'facts' }, facts.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
+    booking.passengers?.length
+      ? h(
+          'table',
+          {},
+          h('thead', {}, h('tr', {}, h('th', {}, 'Passenger'), h('th', {}, 'Type'), h('th', {}, 'Tickets'))),
+          h('tbody', {}, booking.passengers.map((p) => h('tr', {}, h('td', {}, `${p.firstName} ${p.lastName}`), h('td', {}, p.type), h('td', {}, p.ticketNumbers?.join(', ') || '-')))),
+        )
+      : null,
+    booking.itineraries?.length ? h('div', {}, booking.itineraries.map((it, i) => renderItinerary(it, i, booking.itineraries.length))) : null,
+    h(
+      'div',
+      { class: 'actions' },
+      h('button', { type: 'button', class: 'secondary', onclick: () => loadBooking(booking.id) }, 'Refresh'),
+      h('button', { type: 'button', onclick: issueTicket, disabled: isCancelled || booking.status === 'ticketed' }, 'Issue ticket'),
+      h('button', { type: 'button', class: 'danger', onclick: cancelBooking, disabled: isCancelled }, 'Cancel booking'),
+    ),
+    jsonDetails('Raw booking', booking.raw),
+  );
+}
+
+// ---------- actions ----------
+
+async function loadProviders() {
+  const providers = await api('GET', '/api/providers');
+  const select = $('#provider');
+  select.replaceChildren(
+    ...providers.map((p) => h('option', { value: p.name, disabled: !p.configured }, p.configured ? p.label : `${p.label} (not configured)`)),
+  );
+  const missing = providers.filter((p) => !p.configured).map((p) => `${p.label}: set ${p.missing.join(', ')}`);
+  $('#provider-note').textContent = missing.length ? `In .env: ${missing.join(' · ')}` : '';
+  const firstReal = providers.find((p) => p.configured && p.name !== 'mock') ?? providers.find((p) => p.configured);
+  if (firstReal) select.value = firstReal.name;
+  state.provider = select.value;
+}
+
+function resetFlow() {
+  state.priced = null;
+  state.booking = null;
+  $('#offers').replaceChildren();
+  $('#priced-section').hidden = true;
+  $('#booking').replaceChildren();
+  $('#passenger-fields').dataset.offerKey = '';
+}
+
+async function search(event) {
+  event.preventDefault();
+  const f = new FormData(event.target);
+  const legs = [{ origin: f.get('origin'), destination: f.get('destination'), date: f.get('date') }];
+  if (f.get('trip') === 'return') {
+    legs.push({ origin: f.get('destination'), destination: f.get('origin'), date: f.get('returnDate') });
+  }
+  const body = {
+    legs,
+    passengers: { adults: Number(f.get('adults')), children: Number(f.get('children')), infants: Number(f.get('infants')) },
+    nonStop: f.get('nonStop') === 'on',
+    maxResults: Number(f.get('maxResults')) || undefined,
+  };
+  if (f.get('cabin')) body.cabin = f.get('cabin');
+  resetFlow();
+  $('#offers').replaceChildren(h('p', { class: 'muted' }, 'Searching…'));
+  try {
+    renderOffers(await api('POST', providerPath('/search'), body));
+  } catch {
+    $('#offers').replaceChildren();
+  }
+}
+
+async function priceOffer(offerId) {
+  try {
+    state.priced = await api('POST', providerPath('/price'), { offerId });
+    renderPriced(state.priced);
+    $('#priced-section').scrollIntoView({ behavior: 'smooth' });
+  } catch {
+    // error already shown
+  }
+}
+
+async function book(event) {
+  event.preventDefault();
+  const f = new FormData(event.target);
+  const passengers = [...document.querySelectorAll('#passenger-fields fieldset')].map((set) => {
+    const p = set.dataset.prefix;
+    const passenger = {
+      type: set.dataset.type,
+      firstName: f.get(`${p}.firstName`),
+      lastName: f.get(`${p}.lastName`),
+      gender: f.get(`${p}.gender`),
+      dateOfBirth: f.get(`${p}.dateOfBirth`),
+      nationality: f.get(`${p}.nationality`),
+    };
+    if (f.get(`${p}.docNumber`)) {
+      passenger.document = { number: f.get(`${p}.docNumber`), expiryDate: f.get(`${p}.docExpiry`), issuingCountry: f.get(`${p}.docCountry`) };
+    }
+    return passenger;
+  });
+  const contact = {
+    firstName: f.get('contactFirstName'),
+    lastName: f.get('contactLastName'),
+    email: f.get('email'),
+    phoneCountryCode: f.get('phoneCountryCode'),
+    phone: f.get('phone'),
+  };
+  try {
+    renderBooking(await api('POST', providerPath('/bookings'), { offerId: state.priced.id, passengers, contact }));
+    $('#booking').scrollIntoView({ behavior: 'smooth' });
+  } catch {
+    // error already shown
+  }
+}
+
+async function loadBooking(id) {
+  try {
+    renderBooking(await api('GET', providerPath(`/bookings/${encodeURIComponent(id)}`)));
+  } catch {
+    // error already shown
+  }
+}
+
+async function issueTicket() {
+  if (!confirm(`Issue tickets for booking ${state.booking.id} on ${state.provider}? This pays for the booking.`)) return;
+  try {
+    renderBooking(await api('POST', providerPath(`/bookings/${encodeURIComponent(state.booking.id)}/ticket`)));
+  } catch {
+    // error already shown
+  }
+}
+
+async function cancelBooking() {
+  if (!confirm(`Cancel booking ${state.booking.id} on ${state.provider}?`)) return;
+  try {
+    const result = await api('DELETE', providerPath(`/bookings/${encodeURIComponent(state.booking.id)}`));
+    renderBooking({ ...state.booking, status: result.status, providerStatus: undefined, raw: result.raw });
+  } catch {
+    // error already shown
+  }
+}
+
+const SAMPLE_NAMES = {
+  ADT: [['James', 'Walker', 'M'], ['Emily', 'Walker', 'F'], ['Daniel', 'Moore', 'M'], ['Sophie', 'Moore', 'F']],
+  CHD: [['Oliver', 'Walker', 'M'], ['Grace', 'Walker', 'F']],
+  INF: [['Lucas', 'Walker', 'M'], ['Mia', 'Walker', 'F']],
+};
+const SAMPLE_AGE = { ADT: 35, CHD: 7, INF: 1 };
+
+function fillTestData() {
+  const form = $('#book-form');
+  const set = (name, value) => {
+    if (form.elements[name]) form.elements[name].value = value;
+  };
+  for (const fieldset of document.querySelectorAll('#passenger-fields fieldset')) {
+    const type = fieldset.dataset.type;
+    const n = Number(fieldset.dataset.prefix.slice(3));
+    const names = SAMPLE_NAMES[type];
+    const [first, last, gender] = names[(n - 1) % names.length];
+    const p = fieldset.dataset.prefix;
+    set(`${p}.firstName`, first);
+    set(`${p}.lastName`, last);
+    set(`${p}.gender`, gender);
+    set(`${p}.dateOfBirth`, yearsAgo(SAMPLE_AGE[type]));
+    set(`${p}.nationality`, 'SG');
+    set(`${p}.docNumber`, `E${Math.floor(1000000 + Math.random() * 8999999)}`);
+    set(`${p}.docExpiry`, addDays(5 * 365));
+    set(`${p}.docCountry`, 'SG');
+  }
+  set('contactFirstName', 'James');
+  set('contactLastName', 'Walker');
+  set('email', 'james.walker@example.com');
+  set('phoneCountryCode', '65');
+  set('phone', '91234567');
+}
+
+// ---------- start ----------
+
+function toggleReturn() {
+  const isReturn = $('#search-form').elements.trip.value === 'return';
+  $('.return-only').hidden = !isReturn;
+  $('#search-form').elements.returnDate.required = isReturn;
+}
+
+$('#search-form').elements.date.value = addDays(30);
+$('#search-form').elements.returnDate.value = addDays(37);
+$('#search-form').elements.trip.addEventListener('change', toggleReturn);
+$('#search-form').addEventListener('submit', search);
+$('#book-form').addEventListener('submit', book);
+$('#fill-test-data').addEventListener('click', fillTestData);
+$('#reprice').addEventListener('click', () => state.priced && priceOffer(state.priced.id));
+$('#lookup-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const id = new FormData(event.target).get('bookingId').trim();
+  if (id) loadBooking(id);
+});
+$('#provider').addEventListener('change', (event) => {
+  state.provider = event.target.value;
+  resetFlow();
+});
+toggleReturn();
+loadProviders().catch(() => {});

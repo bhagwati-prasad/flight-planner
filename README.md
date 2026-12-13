@@ -1,1 +1,157 @@
 # flight-planner
+
+A small Express app for testing the **PKFare** and **Amadeus** flight booking APIs through
+one shared booking interface. It has a web page that walks through the whole flow, and it
+shows every request sent to the provider and every response.
+
+Flow: **search → price → book → issue ticket → view booking → cancel**
+
+The plan (epics and stories) is in [PLAN.md](PLAN.md). The provider API docs are in `docs/`.
+
+## Requirements
+
+- Node.js 26 (`.nvmrc` pins it). Node runs the TypeScript files directly, so there is no build step.
+- Sandbox credentials for PKFare and/or Amadeus Enterprise. Without them you can still try
+  everything with the built-in **mock** provider.
+
+## Run it
+
+```bash
+npm install
+```
+
+```bash
+cp .env.example .env
+```
+
+Fill in the credentials in `.env`, then:
+
+```bash
+npm start
+```
+
+Open http://localhost:3000. Use `npm run dev` instead to restart automatically when a file changes.
+
+## Configuration (`.env`)
+
+| Variable | Used for |
+| --- | --- |
+| `PORT` | Port to listen on (default 3000) |
+| `HTTP_TIMEOUT_MS` | Timeout for each provider call (default 60000) |
+| `PKFARE_BASE_URL` | Default `https://api.pkfare.com` (sandbox). PKFare gives you the production host after UAT. |
+| `PKFARE_AUTH` | `legacy` (default): `sign = MD5(partnerId + partnerKey)` in the body. `v2`: Signature V2 HMAC headers. Your PKFare account manager sets which one your Partner ID accepts. |
+| `PKFARE_PARTNER_ID` | Always |
+| `PKFARE_PARTNER_KEY` | Legacy auth only |
+| `PKFARE_KEY_ID`, `PKFARE_SECRET` | Signature V2 only |
+| `AMADEUS_BASE_URL` | Default `https://test.travel.api.amadeus.com` (Enterprise test) |
+| `AMADEUS_CLIENT_ID`, `AMADEUS_CLIENT_SECRET` | OAuth2 client credentials |
+| `AMADEUS_PAYMENT_METHOD` | Form of payment when issuing tickets (default `CASH`) |
+| `AMADEUS_CURRENCY` | Optional currency for search results, e.g. `EUR` |
+
+A provider whose variables are missing still appears in the page, marked "not configured",
+with the names of the variables to set.
+
+## The booking interface
+
+`src/booking/types.ts` defines the shared models and the interface every provider implements:
+
+```ts
+interface BookingProvider {
+  search(request: SearchRequest): Promise<Offer[]>;
+  price(offer: Offer): Promise<PricedOffer>;
+  book(request: BookRequest): Promise<Booking>;
+  issueTicket(bookingId: string): Promise<Booking>;
+  getBooking(bookingId: string): Promise<Booking>;
+  cancel(bookingId: string): Promise<CancelResult>;
+}
+```
+
+| Step | PKFare | Amadeus |
+| --- | --- | --- |
+| search | Shopping V10 | Flight Offers Search v2 |
+| price | PrecisePricing V12 | Flight Offers Price |
+| book | PreciseBooking V8 | Flight Create Orders |
+| issueTicket | OrderPricing V6, then Ticketing, then OrderDetail V14 | Flight Order Issue |
+| getBooking | OrderDetail V14 | Flight Order Management (GET) |
+| cancel | CancelOrder | Flight Order Management (DELETE) |
+
+Every offer and booking keeps the provider's original payload in `raw`, so the next step sends
+exactly what the provider expects. Infants are paired with adults in order: the first infant
+travels with the first adult.
+
+## REST API
+
+Every response is `{ "data": ..., "calls": [...] }`. On failure it is
+`{ "error": { "code", "message", "provider", "details" }, "calls": [...] }`. `calls` lists
+the provider requests made for that call, with secrets masked.
+
+| Method and path | Body |
+| --- | --- |
+| `GET /api/providers` | |
+| `POST /api/:provider/search` | `{ legs: [{ origin, destination, date }], passengers: { adults, children, infants }, cabin?, nonStop?, maxResults? }` |
+| `POST /api/:provider/price` | `{ offerId }` |
+| `POST /api/:provider/bookings` | `{ offerId, passengers: [...], contact: {...} }`, where `offerId` comes from `/price` |
+| `GET /api/:provider/bookings/:id` | |
+| `POST /api/:provider/bookings/:id/ticket` | |
+| `DELETE /api/:provider/bookings/:id` | |
+
+`:provider` is `pkfare`, `amadeus` or `mock`. Offers are kept in memory for 30 minutes.
+
+Example with curl:
+
+```bash
+curl -s localhost:3000/api/mock/search -H 'content-type: application/json' -d '{"legs":[{"origin":"SIN","destination":"BKK","date":"2027-02-10"}],"passengers":{"adults":1}}'
+```
+
+```bash
+curl -s localhost:3000/api/mock/price -H 'content-type: application/json' -d '{"offerId":"<id from search>"}'
+```
+
+```bash
+curl -s localhost:3000/api/mock/bookings -H 'content-type: application/json' -d '{"offerId":"<id from price>","passengers":[{"type":"ADT","firstName":"James","lastName":"Walker","gender":"M","dateOfBirth":"1990-01-15","nationality":"SG","document":{"number":"E1234567","expiryDate":"2031-01-01","issuingCountry":"SG"}}],"contact":{"firstName":"James","lastName":"Walker","email":"james@example.com","phoneCountryCode":"65","phone":"91234567"}}'
+```
+
+## Tests
+
+```bash
+npm run check
+```
+
+This runs the type check (`tsc --noEmit`) and the tests (`node --test`). The provider tests use a
+fake `fetch` that answers with the example responses from the docs (`test/fixtures`). They
+check every request this app builds and every response it reads, plus the Signature V2 test
+vector from the PKFare docs.
+
+## Testing against the real sandboxes
+
+The providers have been checked against the request and response formats in `docs/`, but not
+yet against the live PKFare sandbox or Amadeus test environment (stories FP-19 and FP-26 in the
+plan). Points to watch:
+
+- **PKFare:** the docs recommend testing with airlines AK, UO and TG in the sandbox. Use real-looking
+  names, not "TEST". Booking the same flight twice for the same passengers fails with `B029`, so cancel
+  first. Right after booking, ticketing can fail with `B103`, `B107` or `B109` while the airline PNR is
+  created; wait about two minutes and try again.
+- **Amadeus Enterprise:** some offices need a queuing office id, a ticketing agreement, or a different
+  form of payment. Only the form of payment is configurable for now (`AMADEUS_PAYMENT_METHOD`).
+
+## Project layout
+
+```
+src/
+  server.ts              start the server
+  app.ts                 Express app: JSON, static page, API routes, errors
+  http.ts                outbound HTTP, call recording, secret masking
+  booking/               shared interface, models, errors, passenger numbering
+  api/                   REST routes, input validation, in-memory offer store
+  providers/
+    index.ts             builds the providers from .env
+    mock/                made-up data, no credentials needed
+    pkfare/              client (legacy + Signature V2 auth), signature, provider mapping
+    amadeus/             client (OAuth2 token), provider mapping
+public/                  the test page (plain HTML, CSS and JavaScript)
+test/                    node:test tests and fixtures taken from the docs
+```
+
+To add a provider, implement `BookingProvider` in `src/providers/<name>/` and register it
+in `src/providers/index.ts`. The API and the page pick it up automatically.

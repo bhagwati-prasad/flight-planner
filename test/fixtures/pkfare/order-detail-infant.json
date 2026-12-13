@@ -1,0 +1,155 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "orderStatus": "ISSED",
+    "orderNum": "916711515478196501",
+    "refOrderNum": "9167115154781965",
+    "orderType": "O",
+    "createdTime": "2022-04-16 08:45:48",
+    "postingDate": "2022-04-16",
+    "pnr": "NLVX8J1|NLVX8J2",
+    "airPnr": "1NLVX8J|2NLVX8J",
+    "platingCarrier": "AC",
+    "payGate": "Prepay",
+    "paySerialNum": "PREPAY_20221216084555_916711515478196501_3682",
+    "lastTktTime": "2022-04-16 11:45:48",
+    "passengers": [
+      {
+        "passengerIndex": 1,
+        "firstName": "SHEENA",
+        "lastName": "PACHECO",
+        "psgType": "ADT",
+        "nationality": "US",
+        "sex": "M",
+        "birthday": "1993-01-14",
+        "cardType": "P",
+        "cardNum": "89374924",
+        "cardExpiredDate": "2024-12-26",
+        "ticketNum": "6476781"
+      },
+      {
+        "passengerIndex": 2,
+        "firstName": "APRIL",
+        "lastName": "CLAY",
+        "psgType": "CHD",
+        "nationality": "US",
+        "sex": "M",
+        "birthday": "2015-03-27",
+        "cardType": "P",
+        "cardNum": "293874123",
+        "cardExpiredDate": "2025-01-03",
+        "ticketNum": "6476782"
+      },
+      {
+        "passengerIndex": 3,
+        "firstName": "APRIL",
+        "lastName": "CLAY",
+        "psgType": "INF",
+        "nationality": "US",
+        "sex": "M",
+        "associatedPassengerIndex": 1,
+        "birthday": "2022-11-12",
+        "cardType": "P",
+        "cardNum": "793871957",
+        "cardExpiredDate": "2042-01-15",
+        "ticketNum": "6476783"
+      }
+    ],
+    "pnrList": [
+      {
+        "airPnr": "1NLVX8J",
+        "arrival": "YVR",
+        "bookingCode": "P",
+        "cabinClass": "ECONOMY",
+        "departure": "YYC",
+        "flightNum": "211",
+        "pnr": "NLVX8J1",
+        "segmentNo": 1,
+        "ticketNums": [
+          {
+            "passengerIndex": 1,
+            "ticketNum": "6476781"
+          },
+          {
+            "passengerIndex": 3,
+            "ticketNum": "6476783"
+          }
+        ]
+      },
+      {
+        "airPnr": "2NLVX8J",
+        "arrival": "YVR",
+        "bookingCode": "P",
+        "cabinClass": "ECONOMY",
+        "departure": "YYC",
+        "flightNum": "211",
+        "pnr": "NLVX8J2",
+        "segmentNo": 1,
+        "ticketNums": [
+          {
+            "passengerIndex": 2,
+            "ticketNum": "6476782"
+          }
+        ]
+      }
+    ],
+    "journeys": [
+      {
+        "journeyTime": 102,
+        "transferCount": 0,
+        "segments": [
+          {
+            "airline": "AC",
+            "flightNum": "211",
+            "equipment": "7M8",
+            "cabinClass": "ECONOMY",
+            "bookingCode": "P",
+            "departure": "YYC",
+            "arrival": "YVR",
+            "departureTerminal": "",
+            "arrivalTerminal": "M",
+            "departureDate": "2023-11-27",
+            "arrivalDate": "2023-11-27",
+            "departureTime": "10:40",
+            "arrivalTime": "11:22",
+            "flightTime": 102,
+            "codeShare": "N",
+            "opFltAirline": ""
+          }
+        ]
+      }
+    ],
+    "scheduleChangeList": [
+      {
+        "scheduleChangeVersion": "1",
+        "journeys": [
+          {
+            "journeyTime": 102,
+            "transferCount": 0,
+            "segments": [
+              {
+                "airline": "AC",
+                "flightNum": "211",
+                "equipment": "7M8",
+                "cabinClass": "ECOMONY",
+                "bookingCode": "P",
+                "departure": "YYC",
+                "arrival": "YVR",
+                "departureTerminal": "",
+                "arrivalTerminal": "M",
+                "departureDate": "2023-11-27",
+                "arrivalDate": "2023-11-27",
+                "departureTime": "10:40",
+                "arrivalTime": "11:22",
+                "flightTime": 102,
+                "codeShare": "N",
+                "opFltAirline": ""
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

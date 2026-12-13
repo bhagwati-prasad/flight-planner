@@ -1,0 +1,100 @@
+// Sends signed JSON requests to PKFare and unwraps the { errorCode, errorMsg, data } envelope.
+
+import { ProviderError } from '../../booking/errors.ts';
+import { sendRequest, type FetchFn } from '../../http.ts';
+import { legacySign, signatureV2Headers } from './signature.ts';
+
+export interface PkfareConfig {
+  baseUrl: string;
+  auth: 'legacy' | 'v2';
+  partnerId: string;
+  partnerKey?: string;
+  keyId?: string;
+  secret?: string;
+  timeoutMs: number;
+}
+
+type Env = Record<string, string | undefined>;
+
+export function readPkfareConfig(env: Env): { config?: PkfareConfig; missing: string[] } {
+  const auth = (env.PKFARE_AUTH?.trim() || 'legacy').toLowerCase();
+  if (auth !== 'legacy' && auth !== 'v2') return { missing: ['PKFARE_AUTH (legacy or v2)'] };
+  const needed = ['PKFARE_PARTNER_ID', ...(auth === 'v2' ? ['PKFARE_KEY_ID', 'PKFARE_SECRET'] : ['PKFARE_PARTNER_KEY'])];
+  const missing = needed.filter((name) => !env[name]?.trim());
+  if (missing.length) return { missing };
+  return {
+    missing: [],
+    config: {
+      baseUrl: (env.PKFARE_BASE_URL?.trim() || 'https://api.pkfare.com').replace(/\/+$/, ''),
+      auth,
+      partnerId: env.PKFARE_PARTNER_ID!.trim(),
+      partnerKey: env.PKFARE_PARTNER_KEY?.trim(),
+      keyId: env.PKFARE_KEY_ID?.trim(),
+      secret: env.PKFARE_SECRET?.trim(),
+      timeoutMs: Number(env.HTTP_TIMEOUT_MS) || 60_000,
+    },
+  };
+}
+
+/** Extra advice for PKFare error codes that are easy to hit while testing. */
+const HINTS: Record<string, string> = {
+  B003: 'Check PKFARE_PARTNER_ID and PKFARE_PARTNER_KEY. If your partner is on Signature Authentication mode, set PKFARE_AUTH=v2.',
+  S205: 'Your partner is on Legacy Authentication mode. Set PKFARE_AUTH=legacy, or ask PKFare to enable Migration Mode.',
+  B029: 'Duplicate booking: these passengers already have an order for this flight. Cancel it first.',
+  B103: 'The airline PNR is not ready yet. Wait about 2 minutes after booking, then try again.',
+  B107: 'The fare changed while the PNR was being created. Wait about 2 minutes, then try again.',
+  B109: 'The supplier crossed the day and the price changed. Wait about 2 minutes, then try again.',
+};
+
+interface Envelope {
+  errorCode?: string | number;
+  errorMsg?: string;
+  data?: unknown;
+}
+
+export class PkfareClient {
+  readonly #config: PkfareConfig;
+  readonly #fetch: FetchFn;
+
+  constructor(config: PkfareConfig, fetchFn: FetchFn = fetch) {
+    this.#config = config;
+    this.#fetch = fetchFn;
+  }
+
+  /**
+   * POSTs `payload` to `path` and returns the envelope's `data`.
+   * `authField` is the name PKFare uses for the legacy credentials on that endpoint:
+   * most use "Authentication", Shopping and Ticketing use "authentication".
+   */
+  async post<T>(path: string, payload: Record<string, unknown>, authField = 'Authentication'): Promise<T> {
+    const { auth, partnerId, partnerKey, keyId, secret } = this.#config;
+    const url = `${this.#config.baseUrl}${path}`;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    // With Signature V2 the credentials go in headers and the body carries no authentication object.
+    const body = JSON.stringify(
+      auth === 'legacy' ? { [authField]: { partnerId, sign: legacySign(partnerId, partnerKey!) }, ...payload } : payload,
+    );
+    if (auth === 'v2') Object.assign(headers, signatureV2Headers({ partnerId, keyId: keyId!, secret: secret! }, url, body));
+
+    const res = await sendRequest({
+      provider: 'pkfare',
+      method: 'POST',
+      url,
+      headers,
+      body,
+      fetch: this.#fetch,
+      timeoutMs: this.#config.timeoutMs,
+    });
+
+    const envelope = (res.body && typeof res.body === 'object' ? res.body : {}) as Envelope;
+    if (envelope.errorCode !== undefined && String(envelope.errorCode) !== '0') {
+      const code = String(envelope.errorCode);
+      const message = [envelope.errorMsg || 'PKFare returned an error', HINTS[code]].filter(Boolean).join('. ');
+      throw new ProviderError('pkfare', code, message, envelope);
+    }
+    if (res.status !== 200 || envelope.errorCode === undefined) {
+      throw new ProviderError('pkfare', `HTTP_${res.status}`, `Unexpected response from PKFare (HTTP ${res.status})`, res.body);
+    }
+    return envelope.data as T;
+  }
+}

@@ -1,0 +1,552 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "solution": {
+      "solutionKey": "2a6b473f599002a7fa59bc40499ea074",
+      "solutionId": "iXf1ufZoOsBU+MpHfwQD6vzfcE3X5BFe1Vxl3oa9iNn1Noc75XschKYpLVXfU17PcPI7oU/EVSKjQj2Xuxt9QoSJGTP7oW12BBtDUQvlAzaZ1z0zhjr4N5cJVh2fElsdEXXtCGI00H3Nvx98/d2z6lUfU0Yhuny0kj/rOz4IMMmghIhWyGDa4e4T7y3BrTjFwEPZh0nHoEykVO13sMp0vXt8ub60T12OXl9dooXkhpqN51MhNjyCkSYjIYff//DJ1cRBps9+3e58SI0ifR8P6FiCKSCYOmCQLFKKLU0P8+Xlv4BsqxNY0pdOKT7LeR3w2YGgt1zSCyEXZCwy/+BBLA66j01ytAzieUvdZ3sqLyc8+7IG23vo1JfqVtlJo/pvRdlQyp6gQGJDPraSkTCSvA==",
+      "fareType": "PRIVATE",
+      "currency": "USD",
+      "adtFare": 198.13,
+      "adtTax": 104.02,
+      "chdFare": 180.49,
+      "chdTax": 104.02,
+      "tktFee": 0,
+      "platformServiceFee": 0,
+      "journeys": {
+        "journey_0": [
+          "61c4b92a477da82490aee92382fb6fc9"
+        ],
+        "journey_1": [
+          "5fb64796bcffde1c4c76af5971fa7257"
+        ]
+      },
+      "platingCarrier": "FD",
+      "merchantFee": 0,
+      "adults": 1,
+      "children": 1,
+      "infants": 0,
+      "baggages": {
+        "1": {
+          "carryOn": "1PC7KG",
+          "baggage": "0PC"
+        },
+        "2": {
+          "carryOn": "1PC7KG",
+          "baggage": "0PC"
+        }
+      },
+      "baggageMap": {
+        "ADT": [
+          {
+            "segmentIndexList": [
+              1,
+              2
+            ],
+            "baggageAmount": "0PC",
+            "carryOnAmount": "1PC",
+            "carryOnWeight": "7KG"
+          }
+        ],
+        "CHD": [
+          {
+            "segmentIndexList": [
+              1,
+              2
+            ],
+            "baggageAmount": "0PC",
+            "carryOnAmount": "1PC",
+            "carryOnWeight": "7KG"
+          }
+        ]
+      },
+      "miniRuleMap": {
+        "ADT": [
+          {
+            "segmentIndex": [
+              1
+            ],
+            "miniRules": [
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              }
+            ]
+          },
+          {
+            "segmentIndex": [
+              2
+            ],
+            "miniRules": [
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              }
+            ]
+          }
+        ],
+        "CHD": [
+          {
+            "segmentIndex": [
+              1
+            ],
+            "miniRules": [
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              }
+            ]
+          },
+          {
+            "segmentIndex": [
+              2
+            ],
+            "miniRules": [
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 0,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 1,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 0
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 0,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              },
+              {
+                "penaltyType": 2,
+                "isPermited": 0,
+                "when": 1
+              },
+              {
+                "penaltyType": 3,
+                "isPermited": 0,
+                "when": 1,
+                "noShowTime": "0",
+                "noShowTimeUnit": "H"
+              }
+            ]
+          }
+        ]
+      },
+      "bookingWithoutCard": 1
+    },
+    "flights": [
+      {
+        "flightId": "61c4b92a477da82490aee92382fb6fc9",
+        "journeyTime": 180,
+        "transferCount": 0,
+        "segmentIds": [
+          "74a975f21ad0ce3cfc49d11c32c168ab"
+        ]
+      },
+      {
+        "flightId": "5fb64796bcffde1c4c76af5971fa7257",
+        "journeyTime": 165,
+        "transferCount": 0,
+        "segmentIds": [
+          "f4606c103ce1eeadf38c201f6a57e031"
+        ]
+      }
+    ],
+    "segments": [
+      {
+        "segmentId": "74a975f21ad0ce3cfc49d11c32c168ab",
+        "airline": "FD",
+        "flightNum": "501",
+        "equipment": "32S",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "Z",
+        "availabilityCount": 5,
+        "departure": "HKG",
+        "arrival": "DMK",
+        "departureTerminal": "1",
+        "arrivalTerminal": "2",
+        "departureDate": 1734244800000,
+        "arrivalDate": 1734252000000,
+        "flightTime": 180,
+        "codeShare": "N",
+        "fareBasis": "YRT",
+        "strDepartureDate": "2024-12-15",
+        "strDepartureTime": "14:40",
+        "strArrivalDate": "2024-12-15",
+        "strArrivalTime": "16:40"
+      },
+      {
+        "segmentId": "f4606c103ce1eeadf38c201f6a57e031",
+        "airline": "FD",
+        "flightNum": "504",
+        "equipment": "32S",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "A",
+        "availabilityCount": 5,
+        "departure": "DMK",
+        "arrival": "HKG",
+        "departureTerminal": "2",
+        "arrivalTerminal": "1",
+        "departureDate": 1735543800000,
+        "arrivalDate": 1735557300000,
+        "flightTime": 165,
+        "codeShare": "N",
+        "fareBasis": "YRT",
+        "strDepartureDate": "2024-12-30",
+        "strDepartureTime": "15:30",
+        "strArrivalDate": "2024-12-30",
+        "strArrivalTime": "19:15"
+      }
+    ],
+    "ancillaryAvailability": {
+      "paidBag": true,
+      "paidSeat": true
+    }
+  }
+}
