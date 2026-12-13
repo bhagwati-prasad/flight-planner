@@ -433,3 +433,105 @@ describe('Amadeus bags', () => {
     );
   });
 });
+
+describe('Amadeus seats', () => {
+  // The SeatMap Display examples (public Self-Service spec): segments "1" and "4", travelers 1 and 2.
+  const seatOffer = (): PricedOffer => ({
+    id: 'x',
+    provider: 'amadeus',
+    itineraries: [],
+    price: { total: 1, currency: 'EUR' },
+    passengers: { adults: 2, children: 0, infants: 0 },
+    raw: fixture('amadeus/seatmap-offer.json'),
+    priced: true,
+    documentRequired: false,
+  });
+  const bagsRoute = ['/v1/shopping/flight-offers/pricing', () => ({ body: fixture('amadeus/pricing.json') })] as const;
+
+  it('asks SeatMap Display for the offer and maps one option per seat and segment', async () => {
+    const { provider, requests } = providerWith([[...bagsRoute], ['/v1/shopping/seatmaps', () => ({ body: fixture('amadeus/seatmaps.json') })]]);
+    const offer = seatOffer();
+    const options = await provider.getAncillaries(offer);
+
+    const req = requests.find((r) => r.path === '/v1/shopping/seatmaps')!;
+    assert.equal(req.method, 'POST');
+    assert.equal(req.headers['X-HTTP-Method-Override'], 'GET');
+    assert.deepEqual(req.body, { data: [offer.raw] });
+
+    const seats = options.filter((o) => o.type === 'SEAT');
+    assert.equal(seats.length, 10); // 5 seats on each of the 2 segments in the trimmed example
+    assert.deepEqual(
+      { ...seats.find((o) => o.id === 'seat-1-7A'), raw: undefined },
+      {
+        id: 'seat-1-7A',
+        type: 'SEAT',
+        description: 'Seat 7A (window, premium)',
+        price: { amount: 11, currency: 'EUR' },
+        segments: [1],
+        seat: { number: '7A', row: '7', column: 'A', available: true, characteristics: ['window', 'premium'] },
+        raw: undefined,
+      },
+    );
+    assert.deepEqual(seats.find((o) => o.id === 'seat-1-1D')!.seat!.available, false); // blocked for both
+    assert.deepEqual(seats.find((o) => o.id === 'seat-4-7C')!.segments, [2]); // segment "4" is the 2nd of the trip
+  });
+
+  it('treats an available seat without a price as free', async () => {
+    const maps = fixture('amadeus/seatmaps.json');
+    for (const tp of maps.data[0].decks[0].seats.find((x: any) => x.number === '7C').travelerPricing) delete tp.price;
+    const { provider } = providerWith([[...bagsRoute], ['/v1/shopping/seatmaps', () => ({ body: maps })]]);
+    const seat = (await provider.getAncillaries(seatOffer())).find((o) => o.id === 'seat-1-7C')!;
+    assert.deepEqual([seat.price, seat.seat!.available], [{ amount: 0, currency: 'EUR' }, true]);
+  });
+
+  it('still offers bags when there is no seat map, and fails only if both calls fail', async () => {
+    const noSeats = ['/v1/shopping/seatmaps', () => ({ status: 400, body: { errors: [{ code: 2668, title: 'PARAMETER COMBINATION INVALID/RESTRICTED' }] } })] as const;
+    const pricing = fixture('amadeus/pricing.json');
+    pricing.included = { bags: { '1': { quantity: 1, price: { amount: '30.00', currencyCode: 'EUR' }, segmentIds: ['1'], travelerIds: ['1'] } } };
+    const ok = providerWith([['/v1/shopping/flight-offers/pricing', () => ({ body: pricing })], [...noSeats]]);
+    assert.deepEqual((await ok.provider.getAncillaries(seatOffer())).map((o) => o.type), ['BAG']);
+
+    const bad = providerWith([['/v1/shopping/flight-offers/pricing', () => ({ status: 500, body: { errors: [{ code: 141, title: 'SYSTEM ERROR' }] } })], [...noSeats]]);
+    await assert.rejects(bad.provider.getAncillaries(seatOffer()), /SYSTEM ERROR/);
+  });
+
+  it('books a seat: chargeableSeat on the traveler and segment, priced again first', async () => {
+    const maps = fixture('amadeus/seatmaps.json');
+    // 7B is open to traveler 1 only
+    maps.data[0].decks[0].seats.find((x: any) => x.number === '7B').travelerPricing[1].seatAvailabilityStatus = 'BLOCKED';
+    const repriced = fixture('amadeus/pricing.json');
+    repriced.data.flightOffers[0].id = 'repriced-with-seat';
+    let pricingCalls = 0;
+    const { provider, requests } = providerWith([
+      ['/v1/shopping/flight-offers/pricing', () => (++pricingCalls === 1 ? { body: fixture('amadeus/pricing.json') } : { body: repriced })],
+      ['/v1/shopping/seatmaps', () => ({ body: maps })],
+      ['/v1/booking/flight-orders', () => ({ status: 201, body: fixture('amadeus/create-order.json') })],
+    ]);
+    const offer = seatOffer();
+    const options = await provider.getAncillaries(offer);
+    const seat = (id: string) => options.find((o) => o.id === id)!;
+    const james: Passenger = { type: 'ADT', firstName: 'James', lastName: 'Walker', gender: 'M', dateOfBirth: '1990-01-01', nationality: 'SG' };
+    const emily: Passenger = { ...james, firstName: 'Emily', gender: 'F' };
+    const contact = { firstName: 'James', lastName: 'Walker', email: 'james@example.com', phoneCountryCode: '65', phone: '91234567' };
+
+    await assert.rejects(
+      provider.book({ offer, passengers: [james, { ...emily, ancillaries: [seat('seat-1-7B')] }], contact }),
+      (err: unknown) => err instanceof ValidationError && err.message === 'Seat 7B is not available for Emily Walker',
+    );
+
+    await provider.book({ offer, passengers: [{ ...james, ancillaries: [seat('seat-1-7B'), seat('seat-4-7A')] }, emily], contact });
+    const sent = requests.filter((r) => r.path === '/v1/shopping/flight-offers/pricing').at(-1)!.body.data.flightOffers[0];
+    const servicesOf = (travelerId: string) =>
+      sent.travelerPricings.find((tp: any) => tp.travelerId === travelerId).fareDetailsBySegment.map((f: any) => [f.segmentId, f.additionalServices?.chargeableSeat]);
+    assert.deepEqual(servicesOf('1'), [
+      ['1', { number: '7B' }],
+      ['4', { number: '7A' }],
+    ]);
+    assert.deepEqual(servicesOf('2'), [
+      ['1', undefined],
+      ['4', undefined],
+    ]);
+    const created = requests.find((r) => r.path === '/v1/booking/flight-orders')!.body.data;
+    assert.equal(created.flightOffers[0].id, 'repriced-with-seat');
+  });
+});

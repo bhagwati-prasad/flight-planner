@@ -85,7 +85,7 @@ interface BookingProvider {
 | getBooking | OrderDetail V14 | Flight Order Management (GET) |
 | cancel | CancelOrder | Flight Order Management (DELETE) |
 | getFareRules | `miniRuleMap` from PrecisePricing, plus Penalty V4 text | Flight Offers Price with `include=detailed-fare-rules` |
-| getAncillaries | AncillaryPricing V7 (bags and seats); chosen ones go into PreciseBooking | Flight Offers Price with `include=bags` (bags only); chosen bags are priced again before the order |
+| getAncillaries | AncillaryPricing V7 (bags and seats); chosen ones go into PreciseBooking | Flight Offers Price with `include=bags`, and SeatMap Display for seats; chosen bags and seats are priced again before the order |
 | voidTicket | OrderDetail, then VoidRequest | not in the specs (501) |
 | uploadDocument | UploadAttachmentFile (multipart/form-data) | not in the specs (501) |
 | getAfterSalesStatus | CheckRefund and CheckReimbursed | not in the specs (501) |

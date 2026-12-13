@@ -6,7 +6,8 @@
 //   getBooking   -> GET  /v1/booking/flight-orders/{id}
 //   cancel       -> DELETE /v1/booking/flight-orders/{id}
 //   getFareRules -> POST /v1/shopping/flight-offers/pricing?include=detailed-fare-rules
-//   getAncillaries -> POST /v1/shopping/flight-offers/pricing?include=bags (bags only; seats need SeatMap Display)
+//   getAncillaries -> POST /v1/shopping/flight-offers/pricing?include=bags, and POST /v1/shopping/seatmaps
+//                     (SeatMap Display: the spec in docs/ is the public Self-Service one)
 // API specs: docs/amadeus-api/
 
 import { ProviderError, ValidationError } from '../../booking/errors.ts';
@@ -104,6 +105,31 @@ interface AmDetailedFareRules {
   name?: string;
   fareNotes?: AmTermAndCondition;
   segmentId?: string;
+}
+
+/** One seat map of SeatMap Display: a segment's decks and seats. */
+interface AmSeatMap {
+  segmentId?: string;
+  decks?: Array<{
+    seats?: Array<{
+      number: string;
+      cabin?: string;
+      characteristicsCodes?: string[];
+      travelerPricing?: Array<{
+        travelerId: string;
+        seatAvailabilityStatus?: string;
+        price?: { currency?: string; total?: string };
+      }>;
+    }>;
+  }>;
+}
+
+/** What a seat option keeps in `raw` for booking. */
+interface AmSeatRaw {
+  segmentId: string;
+  number: string;
+  /** Travelers the seat is open to. */
+  availableFor: string[];
 }
 
 interface AmPricingResponse {
@@ -312,6 +338,47 @@ function bagOptions(res: AmPricingResponse, offer: AmFlightOffer): AncillaryOpti
   }));
 }
 
+/** Seat characteristic codes worth showing, in plain words (the rest are in the raw seat map). */
+const SEAT_TRAITS: Record<string, string> = {
+  W: 'window',
+  A: 'aisle',
+  '9': 'middle',
+  E: 'exit row',
+  L: 'extra legroom',
+  K: 'bulkhead',
+  O: 'preferred',
+  '1A_AQC_PREMIUM_SEAT': 'premium',
+  '1A': 'no infants',
+  IE: 'not for children',
+};
+
+/** SeatMap Display -> one option per seat and segment. A seat is available if any traveler may take it. */
+export function seatOptions(maps: AmSeatMap[], offer: AmFlightOffer): AncillaryOption[] {
+  const segmentIds = offer.itineraries.flatMap((it) => it.segments.map((s) => s.id));
+  const options: AncillaryOption[] = [];
+  for (const map of maps) {
+    const position = segmentIds.indexOf(map.segmentId ?? '') + 1;
+    for (const seat of (map.decks ?? []).flatMap((d) => d.seats ?? [])) {
+      const pricings = seat.travelerPricing ?? [];
+      const open = pricings.filter((tp) => tp.seatAvailabilityStatus === 'AVAILABLE');
+      const price = open.find((tp) => tp.price?.total)?.price;
+      const traits = (seat.characteristicsCodes ?? []).map((c) => SEAT_TRAITS[c]).filter(Boolean);
+      const match = seat.number.match(/^(\d+)([A-Z]+)$/);
+      options.push({
+        id: `seat-${map.segmentId}-${seat.number}`,
+        type: 'SEAT',
+        description: `Seat ${seat.number}${traits.length ? ` (${traits.join(', ')})` : ''}`,
+        // No price on an available seat means it is free.
+        price: { amount: Number(price?.total ?? 0), currency: price?.currency ?? offer.price.currency },
+        segments: position ? [position] : [],
+        seat: { number: seat.number, row: match?.[1] ?? '', column: match?.[2] ?? '', available: open.length > 0, characteristics: traits },
+        raw: { segmentId: map.segmentId ?? '', number: seat.number, availableFor: open.map((tp) => tp.travelerId) } satisfies AmSeatRaw,
+      });
+    }
+  }
+  return options;
+}
+
 /** Bags and seats already in an order, from each traveler's additionalServices. */
 function bookedExtras(order: AmFlightOrder, offer: AmFlightOffer): BookedAncillary[] {
   const names = new Map((order.travelers ?? []).map((t) => [t.id, `${t.name?.firstName ?? ''} ${t.name?.lastName ?? ''}`.trim()]));
@@ -444,13 +511,27 @@ export class AmadeusProvider implements BookingProvider {
   }
 
   async getAncillaries(offer: PricedOffer): Promise<AncillaryOption[]> {
-    // Seats need the SeatMap Display API, which is not in docs/ yet: bags only for now.
-    const res = await this.#client.request<AmPricingResponse>({
-      method: 'POST',
-      path: '/v1/shopping/flight-offers/pricing?include=bags',
-      body: { data: { type: 'flight-offers-pricing', flightOffers: [offer.raw] } },
-    });
-    return bagOptions(res, offer.raw as AmFlightOffer);
+    // Bags come with pricing (include=bags), seats from SeatMap Display. Ask both and use what
+    // answers: some flights have no seat map.
+    const flightOffer = offer.raw as AmFlightOffer;
+    const [bags, seats] = await Promise.allSettled([
+      this.#client.request<AmPricingResponse>({
+        method: 'POST',
+        path: '/v1/shopping/flight-offers/pricing?include=bags',
+        body: { data: { type: 'flight-offers-pricing', flightOffers: [flightOffer] } },
+      }),
+      this.#client.request<{ data?: AmSeatMap[] }>({
+        method: 'POST',
+        path: '/v1/shopping/seatmaps',
+        headers: { 'X-HTTP-Method-Override': 'GET' },
+        body: { data: [flightOffer] },
+      }),
+    ]);
+    if (bags.status === 'rejected' && seats.status === 'rejected') throw bags.reason;
+    return [
+      ...(bags.status === 'fulfilled' ? bagOptions(bags.value, flightOffer) : []),
+      ...(seats.status === 'fulfilled' ? seatOptions(seats.value.data ?? [], flightOffer) : []),
+    ];
   }
 
   async book({ offer, passengers, contact }: BookRequest): Promise<Booking> {
@@ -465,11 +546,21 @@ export class AmadeusProvider implements BookingProvider {
       return { travelerPricing: tp, passenger };
     });
 
-    // Chosen bags go into each traveler's fareDetailsBySegment, then the offer is priced again.
-    let hasBags = false;
+    // Chosen bags and seats go into each traveler's fareDetailsBySegment, then the offer is priced again.
+    let hasExtras = false;
     for (const { travelerPricing, passenger } of assigned) {
       for (const option of passenger.ancillaries ?? []) {
-        if (option.type !== 'BAG') continue; // getAncillaries offers bags only
+        if (option.type === 'SEAT') {
+          const { segmentId, number, availableFor } = option.raw as AmSeatRaw;
+          if (!availableFor.includes(travelerPricing.travelerId)) {
+            throw new ValidationError(`Seat ${number} is not available for ${passenger.firstName} ${passenger.lastName}`);
+          }
+          const details = travelerPricing.fareDetailsBySegment?.find((d) => d.segmentId === segmentId);
+          if (!details) throw new ValidationError(`Seat ${number} is for a segment that is not in this offer`);
+          details.additionalServices = { ...details.additionalServices, chargeableSeat: { number } };
+          hasExtras = true;
+          continue;
+        }
         const { bag } = option.raw as { bag: AmBag };
         if (bag.travelerIds?.length && !bag.travelerIds.includes(travelerPricing.travelerId)) {
           throw new ValidationError(`${option.description} is not offered for ${passenger.firstName} ${passenger.lastName}`);
@@ -479,18 +570,18 @@ export class AmadeusProvider implements BookingProvider {
         for (const details of travelerPricing.fareDetailsBySegment ?? []) {
           if (bag.segmentIds?.length && !bag.segmentIds.includes(details.segmentId)) continue;
           details.additionalServices = { ...details.additionalServices, chargeableCheckedBags: quantityOrWeight };
-          hasBags = true;
+          hasExtras = true;
         }
       }
     }
-    if (hasBags) {
+    if (hasExtras) {
       const repriced = await this.#client.request<AmPricingResponse>({
         method: 'POST',
         path: '/v1/shopping/flight-offers/pricing',
         body: { data: { type: 'flight-offers-pricing', flightOffers: [flightOffer] } },
       });
       const confirmed = repriced.data?.flightOffers?.[0];
-      if (!confirmed) throw new ProviderError(this.name, 'NO_OFFER', 'Pricing with bags returned no flight offer', repriced);
+      if (!confirmed) throw new ProviderError(this.name, 'NO_OFFER', 'Pricing with the chosen extras returned no flight offer', repriced);
       flightOffer = confirmed;
     }
     const travelers = assigned.map(({ travelerPricing, passenger }) => toTraveler(travelerPricing.travelerId, passenger, contact));
