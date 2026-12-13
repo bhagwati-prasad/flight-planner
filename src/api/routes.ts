@@ -4,7 +4,7 @@
 
 import express, { Router, type Request, type Response } from 'express';
 import { AppError, NotConfiguredError, NotFoundError, NotSupportedError, ValidationError } from '../booking/errors.ts';
-import type { BookingProvider, Offer, PricedOffer, Price } from '../booking/types.ts';
+import type { BookingProvider, DownloadedFile, Offer, PricedOffer, Price } from '../booking/types.ts';
 import { callLog, type ProviderCall } from '../http.ts';
 import type { ProviderEntry } from '../providers/index.ts';
 import { OfferStore } from './offer-store.ts';
@@ -47,19 +47,41 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
   const router = Router();
   const byName = new Map(providers.map((entry) => [entry.name, entry]));
 
+  const providerFor = (req: Request): BookingProvider => {
+    const name = String(req.params.provider);
+    const entry = byName.get(name);
+    if (!entry) {
+      throw new NotFoundError('UNKNOWN_PROVIDER', `Unknown provider "${name}". Use one of: ${[...byName.keys()].join(', ')}`);
+    }
+    if (!entry.provider) throw new NotConfiguredError(entry.name, entry.label, entry.missing);
+    return entry.provider;
+  };
+
   /** Runs a handler for the provider in the URL and records its provider calls. */
   const handle = (fn: Handler) => async (req: Request, res: Response) => {
     const calls: ProviderCall[] = [];
     try {
-      const name = String(req.params.provider);
-      const entry = byName.get(name);
-      if (!entry) {
-        throw new NotFoundError('UNKNOWN_PROVIDER', `Unknown provider "${name}". Use one of: ${[...byName.keys()].join(', ')}`);
-      }
-      const provider = entry.provider;
-      if (!provider) throw new NotConfiguredError(entry.name, entry.label, entry.missing);
+      const provider = providerFor(req);
       const data = await callLog.run(calls, () => fn(provider, req));
       res.json({ data, calls });
+    } catch (err) {
+      sendError(res, err, calls);
+    }
+  };
+
+  /**
+   * Like handle, but answers with a file. The provider calls travel in the X-Provider-Calls
+   * header (base64 JSON), so the page can still show them. Errors are JSON as usual.
+   */
+  const handleFile = (fn: (provider: BookingProvider, req: Request) => Promise<DownloadedFile>) => async (req: Request, res: Response) => {
+    const calls: ProviderCall[] = [];
+    try {
+      const provider = providerFor(req);
+      const file = await callLog.run(calls, () => fn(provider, req));
+      res.setHeader('X-Provider-Calls', Buffer.from(JSON.stringify(calls)).toString('base64'));
+      res.attachment(file.name);
+      res.type(file.type);
+      res.send(Buffer.from(file.data));
     } catch (err) {
       sendError(res, err, calls);
     }
@@ -162,6 +184,22 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
     handle((provider, req) => {
       if (!provider.refund) throw new NotSupportedError(provider.name, 'refunds');
       return provider.refund(String(req.params.id), parseRefundRequest(req.body));
+    }),
+  );
+
+  router.get(
+    '/:provider/after-sales/:orderId',
+    handle((provider, req) => {
+      if (!provider.getAfterSalesStatus) throw new NotSupportedError(provider.name, 'refund and void status');
+      return provider.getAfterSalesStatus(String(req.params.orderId));
+    }),
+  );
+
+  router.get(
+    '/:provider/documents/:fileId',
+    handleFile((provider, req) => {
+      if (!provider.downloadDocument) throw new NotSupportedError(provider.name, 'document downloads');
+      return provider.downloadDocument(String(req.params.fileId));
     }),
   );
 

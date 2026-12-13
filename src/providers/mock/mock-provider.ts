@@ -7,14 +7,17 @@ import { randomInt } from 'node:crypto';
 import { ProviderError, ValidationError } from '../../booking/errors.ts';
 import type {
   AfterSalesResult,
+  AfterSalesStatus,
   AncillaryOption,
   BookRequest,
   Booking,
   BookingProvider,
   CancelResult,
   DocumentFile,
+  DownloadedFile,
   FareRules,
   Itinerary,
+  Money,
   Offer,
   PenaltyRule,
   PricedOffer,
@@ -23,8 +26,25 @@ import type {
   SearchRequest,
   UploadedDocument,
   VoidRequest,
+  Voucher,
 } from '../../booking/types.ts';
 import { callLog } from '../../http.ts';
+
+/** Order statuses a void or refund goes through, one step per status check. */
+const LIFECYCLE = {
+  VOID: ['VOIDED', 'VOID_TO_BE_REIM', 'VOID_REIMED'],
+  REFUND: ['UNDER_REVIEW', 'REFD_PRC', 'REFD_TO_BE_REIM', 'REFD_REIMED'],
+};
+
+interface MockAfterSalesOrder {
+  bookingId: string;
+  type: 'VOID' | 'REFUND';
+  amount: Money;
+  /** Involuntary refunds are paid back as an airline voucher. */
+  voucher: boolean;
+  passengers: string[];
+  step: number;
+}
 
 interface MockRaw {
   offerNumber: number;
@@ -75,8 +95,10 @@ export class MockProvider implements BookingProvider {
   readonly #quotes = new Map<string, { bookingId: string; request: RefundRequest }>();
   /** Booking id -> "passenger:segment" pairs already voided or refunded. */
   readonly #done = new Map<string, Set<string>>();
-  /** Uploaded document id -> file name. */
-  readonly #documents = new Map<string, string>();
+  /** Uploaded documents and voucher files, by id. */
+  readonly #files = new Map<string, DownloadedFile>();
+  /** Void and refund orders, followed by getAfterSalesStatus. */
+  readonly #orders = new Map<string, MockAfterSalesOrder>();
 
   async search(request: SearchRequest): Promise<Offer[]> {
     const { adults, children, infants } = request.passengers;
@@ -316,6 +338,7 @@ export class MockProvider implements BookingProvider {
       refundAmount: this.#amounts(booking, chosen.share, { type: 'INVOLUNTARY' }, 0).refund, // a void pays it all back
       raw: { orderId, passengers: chosen.passengers },
     };
+    this.#orders.set(orderId, { bookingId, type: 'VOID', amount: result.refundAmount!, voucher: false, passengers: chosen.names, step: 0 });
     record('void', { bookingId, ...request }, { orderId, status: 'VOIDED' });
     return result;
   }
@@ -367,7 +390,7 @@ export class MockProvider implements BookingProvider {
     if (asked.type === 'INVOLUNTARY' && !asked.documentIds?.length) {
       throw new ProviderError(this.name, 'DOCUMENTS_REQUIRED', 'An involuntary refund needs supporting documents. Upload them first.');
     }
-    const unknown = (asked.documentIds ?? []).find((id) => !this.#documents.has(id));
+    const unknown = (asked.documentIds ?? []).find((id) => !this.#files.has(id));
     if (unknown) throw new ProviderError(this.name, 'DOCUMENT_NOT_FOUND', `No uploaded document ${unknown}`);
 
     const chosen = this.#choose(booking, asked.passengers, asked.segments);
@@ -390,15 +413,81 @@ export class MockProvider implements BookingProvider {
       refundAmount: this.#amounts(booking, chosen.share, asked, chosen.passengers.length).refund,
       raw: { orderId, request: asked },
     };
+    this.#orders.set(orderId, {
+      bookingId,
+      type: 'REFUND',
+      amount: result.refundAmount!,
+      voucher: asked.type === 'INVOLUNTARY',
+      passengers: chosen.names,
+      step: 0,
+    });
     record('refund', { bookingId, ...request }, { orderId, status: 'UNDER_REVIEW' });
     return result;
   }
 
   async uploadDocument(file: DocumentFile): Promise<UploadedDocument> {
     const id = `DOC${randomDigits(8)}`;
-    this.#documents.set(id, file.name);
+    this.#files.set(id, { name: file.name, type: file.type, data: file.data });
     record('upload-document', { name: file.name, type: file.type, bytes: file.data.length }, { id });
     return { id, name: file.name, raw: { id, type: file.type, bytes: file.data.length } };
+  }
+
+  async getAfterSalesStatus(orderId: string): Promise<AfterSalesStatus> {
+    const order = this.#orders.get(orderId);
+    if (!order) throw new ProviderError(this.name, 'NOT_FOUND', `No void or refund order ${orderId}`);
+    // Each check moves the order one step on, so the whole lifecycle can be followed by clicking.
+    const steps = LIFECYCLE[order.type];
+    order.step = Math.min(order.step + 1, steps.length - 1);
+    const status = steps[order.step];
+    const booking = this.#bookings.get(order.bookingId);
+    const listed = booking?.afterSales?.find((o) => o.id === orderId);
+    if (listed) listed.status = status;
+
+    const result: AfterSalesStatus = { provider: this.name, orderId, type: order.type, status, refundAmount: order.amount, raw: { orderId, step: order.step } };
+    if (order.step === steps.length - 1) {
+      result.reimbursement = {
+        status: 'Reimbursed',
+        method: order.voucher ? 'Voucher' : 'Prepay',
+        amount: order.amount,
+        reference: `${order.voucher ? 'VOUCHER' : 'PREPAY'}-${orderId}`,
+      };
+      if (order.voucher) result.vouchers = [this.#voucher(orderId, order)];
+    }
+    record('after-sales-status', { orderId }, { status, reimbursed: !!result.reimbursement });
+    return result;
+  }
+
+  async downloadDocument(fileId: string): Promise<DownloadedFile> {
+    const file = this.#files.get(fileId);
+    if (!file) throw new ProviderError(this.name, 'NOT_FOUND', `No file ${fileId}`);
+    record('download', { fileId }, { file: `${file.name} (${file.type}, ${file.data.length} bytes)` });
+    return file;
+  }
+
+  /** The airline voucher an involuntary refund is paid back with, and its file. */
+  #voucher(orderId: string, order: MockAfterSalesOrder): Voucher {
+    const fileId = `VCH${orderId.replace(/\D/g, '')}`;
+    const number = `999${orderId.replace(/\D/g, '').padStart(10, '0')}`;
+    const validUntil = utcTime(24 * 365).slice(0, 10);
+    if (!this.#files.has(fileId)) {
+      const text = [
+        'MOCK AIRLINE VOUCHER',
+        `Voucher number: ${number}`,
+        `For: ${order.passengers.join(', ')}`,
+        `Amount: ${order.amount.currency} ${order.amount.amount.toFixed(2)}`,
+        `Valid until: ${validUntil}`,
+      ].join('\n');
+      this.#files.set(fileId, { name: `voucher-${number}.txt`, type: 'text/plain', data: new TextEncoder().encode(text + '\n') });
+    }
+    return {
+      passenger: order.passengers.join(', '),
+      number,
+      amount: order.amount,
+      validFrom: utcTime().slice(0, 10),
+      validUntil,
+      usableFor: ['tickets', 'changes'],
+      fileId,
+    };
   }
 
   #findTicketed(bookingId: string, action: string): Booking {

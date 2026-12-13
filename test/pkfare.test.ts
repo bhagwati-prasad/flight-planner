@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ProviderError, ValidationError } from '../src/booking/errors.ts';
 import type { Passenger, PricedOffer } from '../src/booking/types.ts';
-import { PkfareClient, readPkfareConfig, type PkfareConfig } from '../src/providers/pkfare/client.ts';
+import { filenameFrom, PkfareClient, readPkfareConfig, type PkfareConfig } from '../src/providers/pkfare/client.ts';
 import { PkfareProvider, pkfarePenalties, type PkOfferRaw } from '../src/providers/pkfare/provider.ts';
 import { canonicalQuery, legacySign, signV2, stringToSignV2 } from '../src/providers/pkfare/signature.ts';
 import { fakeFetch, fixture, silenceLogs } from './helpers.ts';
@@ -792,5 +792,101 @@ describe('PKFare partial and involuntary refunds, documents', () => {
       requestId: req.headers['X-PK-Request-Id'],
     });
     assert.equal(req.headers['X-PK-Signature'], expected);
+  });
+});
+
+describe('PKFare refund follow-up', () => {
+  const refundOrder = '916787120452531002';
+
+  it('reads the refund status, the reimbursement and the voucher', async () => {
+    const { provider, requests } = providerWith([
+      ['/json/refund-api/checkRefund', () => ({ body: fixture('pkfare/check-refund.json') })],
+      ['/json/refundReimburse/check', () => ({ body: fixture('pkfare/check-reimbursed.json') })],
+    ]);
+    const status = await provider.getAfterSalesStatus(refundOrder);
+
+    assert.deepEqual(
+      requests.map((r) => [r.path, r.body.data]).sort(),
+      [
+        ['/json/refund-api/checkRefund', { orderNum: refundOrder }],
+        ['/json/refundReimburse/check', { orderNum: refundOrder }],
+      ],
+    );
+    assert.deepEqual([status.type, status.status], ['REFUND', 'Refund, to be reimbursed']);
+    assert.deepEqual(status.refundAmount, { amount: 340, currency: 'USD' });
+    assert.deepEqual([status.reimbursement?.status, status.reimbursement?.method], ['Reimbursed', 'Voucher']);
+    // The voucher appears in both answers: merged, with the file id only CheckRefund gives.
+    assert.deepEqual(status.vouchers, [
+      {
+        passenger: 'TIFFANY YANGABC',
+        number: '1234567890123',
+        amount: { amount: 222.22, currency: 'THB' },
+        validFrom: '2023-03-20',
+        validUntil: '2023-03-22',
+        usableFor: ['tickets'],
+        fileId: 'cc20fde65a836ad3e1555729c11745eb',
+      },
+    ]);
+    assert.equal(status.fileIds, undefined); // the voucher file is already on the voucher
+  });
+
+  it('still answers for a void order, which CheckRefund does not know', async () => {
+    const { provider } = providerWith([
+      ['/json/refund-api/checkRefund', () => ({ body: { errorCode: 'B141', errorMsg: 'Order is not a refund order.' } })],
+      ['/json/refundReimburse/check', () => ({ body: fixture('pkfare/check-reimbursed.json') })],
+    ]);
+    const status = await provider.getAfterSalesStatus('VOIDORDER');
+    assert.equal(status.type, undefined);
+    assert.equal(status.status, 'Reimbursed');
+    assert.equal((status.raw as any).checkRefund.error.code, 'B141');
+    assert.deepEqual(status.vouchers?.map((v) => v.fileId), [undefined]);
+    assert.deepEqual(status.fileIds, ['cc20fde65a836ad3e1555729c11745eb']); // not tied to a voucher here
+  });
+
+  it('fails when neither status call answers', async () => {
+    const { provider } = providerWith([
+      ['/json/refund-api/checkRefund', () => ({ body: { errorCode: 'B037', errorMsg: 'Order is not exist' } })],
+      ['/json/refundReimburse/check', () => ({ body: { errorCode: 'B037', errorMsg: 'Order is not exist' } })],
+    ]);
+    await assert.rejects(provider.getAfterSalesStatus('nope'), (err: unknown) => err instanceof ProviderError && err.code === 'B037');
+  });
+
+  it('downloads a voucher file', async () => {
+    const pdf = new TextEncoder().encode('%PDF-1.4 voucher');
+    const { provider, requests } = providerWith([
+      [
+        '/json/downloadAttachmentFile',
+        () => ({
+          status: 201,
+          bytes: pdf,
+          headers: { 'content-type': 'application/pdf', 'content-disposition': "attachment; filename*=UTF-8''AC%20voucher.pdf" },
+        }),
+      ],
+    ]);
+    const file = await provider.downloadDocument('cc20fde65a836ad3e1555729c11745eb');
+    assert.deepEqual(requests[0].body.data, { fileId: 'cc20fde65a836ad3e1555729c11745eb' });
+    assert.ok(requests[0].body.authentication, 'DownloadAttachmentFile uses lowercase "authentication"');
+    assert.deepEqual([file.name, file.type, new TextDecoder().decode(file.data)], ['AC voucher.pdf', 'application/pdf', '%PDF-1.4 voucher']);
+  });
+
+  it('names a downloaded file from its id when PKFare does not', async () => {
+    const { provider } = providerWith([
+      ['/json/downloadAttachmentFile', () => ({ bytes: new Uint8Array([1, 2, 3]), headers: { 'content-type': 'image/png' } })],
+    ]);
+    const file = await provider.downloadDocument('abc');
+    assert.equal(file.name, 'abc.png');
+  });
+
+  it('turns a JSON answer to a download into an error', async () => {
+    const { provider } = providerWith([['/json/downloadAttachmentFile', () => ({ body: { errorCode: 'B003', errorMsg: 'Illegal sign.' } })]]);
+    await assert.rejects(provider.downloadDocument('abc'), (err: unknown) => err instanceof ProviderError && err.code === 'B003');
+  });
+
+  it('reads file names from Content-Disposition', () => {
+    assert.equal(filenameFrom('attachment; filename="voucher.pdf"'), 'voucher.pdf');
+    assert.equal(filenameFrom('attachment; filename=voucher.pdf'), 'voucher.pdf');
+    assert.equal(filenameFrom(`attachment; filename="x.pdf"; filename*=UTF-8''%E7%A5%A8.pdf`), '票.pdf');
+    assert.equal(filenameFrom('inline'), undefined);
+    assert.equal(filenameFrom(undefined), undefined);
   });
 });

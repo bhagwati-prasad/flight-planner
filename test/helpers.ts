@@ -16,6 +16,9 @@ export interface RecordedRequest {
 export interface FakeResponse {
   status?: number;
   body?: unknown;
+  /** Answer with a file instead of JSON. */
+  bytes?: Uint8Array<ArrayBuffer>;
+  headers?: Record<string, string>;
 }
 
 type Route = [match: string | RegExp, respond: (req: RecordedRequest) => FakeResponse];
@@ -44,7 +47,8 @@ export function fakeFetch(routes: Route[]) {
     requests.push(req);
     const route = routes.find(([match]) => (typeof match === 'string' ? url.includes(match) : match.test(url)));
     if (!route) return new Response(JSON.stringify({ error: `no fake route for ${url}` }), { status: 599 });
-    const { status = 200, body: resBody } = route[1](req);
+    const { status = 200, body: resBody, bytes, headers } = route[1](req);
+    if (bytes) return new Response(bytes, { status, headers });
     const hasBody = resBody !== undefined && status !== 204;
     return new Response(hasBody ? JSON.stringify(resBody) : null, {
       status,

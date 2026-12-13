@@ -71,6 +71,8 @@ interface BookingProvider {
   quoteRefund?(bookingId: string, request?: RefundRequest): Promise<RefundQuote>;
   refund?(bookingId: string, request?: RefundRequest): Promise<AfterSalesResult>;
   uploadDocument?(file: DocumentFile): Promise<UploadedDocument>;
+  getAfterSalesStatus?(orderId: string): Promise<AfterSalesStatus>;
+  downloadDocument?(fileId: string): Promise<DownloadedFile>;
 }
 ```
 
@@ -86,6 +88,8 @@ interface BookingProvider {
 | getAncillaries | AncillaryPricing V7 (bags and seats); chosen ones go into PreciseBooking | Flight Offers Price with `include=bags` (bags only); chosen bags are priced again before the order |
 | voidTicket | OrderDetail, then VoidRequest | not in the specs (501) |
 | uploadDocument | UploadAttachmentFile (multipart/form-data) | not in the specs (501) |
+| getAfterSalesStatus | CheckRefund and CheckReimbursed | not in the specs (501) |
+| downloadDocument | DownloadAttachmentFile | not in the specs (501) |
 | quoteRefund | OrderDetail, then RefundPricing; CheckRefundPricing with a `quoteId` | not in the specs (501) |
 | refund | OrderDetail, then RefundRequest | not in the specs (501) |
 
@@ -114,6 +118,8 @@ the provider requests made for that call, with secrets masked.
 | `POST /api/:provider/bookings/:id/refund-quote` | `{ passengers?, segments?, type?, reason?, documentIds?, pnrCancelled? }` for a new quote, or `{ quoteId }` to check one that was not ready |
 | `POST /api/:provider/bookings/:id/refund` | The same, plus `quoteId` to refund at a quote. **The refunded tickets are cancelled at once and cannot be restored.** |
 | `POST /api/:provider/documents?name=passport.pdf` | The file itself, with `Content-Type: application/octet-stream` (up to 5 MB). Returns `{ id }` for `documentIds`. |
+| `GET /api/:provider/after-sales/:orderId` | No body. Status of a void or refund order (ids from `afterSales`): refund amount, reimbursement, vouchers |
+| `GET /api/:provider/documents/:fileId` | No body. Returns the file itself (a voucher, EMD or uploaded document); provider calls are in the `X-Provider-Calls` header, base64 JSON |
 
 Refund options: `passengers` and `segments` are 1-based numbers in the order the booking lists them
 (left out = all); `type` is `VOLUNTARY` (default) or `INVOLUNTARY`; `reason` is `PERSONAL` (default,

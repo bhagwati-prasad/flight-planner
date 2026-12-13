@@ -249,6 +249,43 @@ export interface DocumentFile {
   data: Uint8Array;
 }
 
+/** A file downloaded from the provider, e.g. an airline voucher. */
+export interface DownloadedFile {
+  name: string;
+  type: string;
+  data: Uint8Array;
+}
+
+/** An airline voucher (or EMD) given instead of money. */
+export interface Voucher {
+  passenger?: string;
+  number?: string;
+  amount?: Money;
+  validFrom?: string;
+  validUntil?: string;
+  /** What it can pay for, e.g. "tickets", "changes", "ancillaries". */
+  usableFor?: string[];
+  /** Download it with downloadDocument. */
+  fileId?: string;
+}
+
+/** How far a refund or void order has got, down to the money (or vouchers) paid back. */
+export interface AfterSalesStatus {
+  provider: string;
+  /** The refund or void order id, as in Booking.afterSales. */
+  orderId: string;
+  type?: 'REFUND' | 'VOID';
+  /** The provider's status for the order, e.g. "Under review". */
+  status?: string;
+  refundAmount?: Money;
+  /** Paid back yet? How, how much, and the payment reference. */
+  reimbursement?: { status?: string; method?: string; amount?: Money; reference?: string };
+  vouchers?: Voucher[];
+  /** Voucher or EMD files to download that are not tied to one voucher above. */
+  fileIds?: string[];
+  raw: unknown;
+}
+
 export interface UploadedDocument {
   /** Pass it in RefundRequest.documentIds. */
   id: string;
@@ -367,4 +404,10 @@ export interface BookingProvider {
 
   /** Upload a supporting document for a refund. */
   uploadDocument?(file: DocumentFile): Promise<UploadedDocument>;
+
+  /** Follow a refund or void order (an id from Booking.afterSales) through to reimbursement. */
+  getAfterSalesStatus?(orderId: string): Promise<AfterSalesStatus>;
+
+  /** Download a file by id: a voucher, an EMD, or an uploaded document. */
+  downloadDocument?(fileId: string): Promise<DownloadedFile>;
 }

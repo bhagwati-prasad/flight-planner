@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { ProviderError } from '../../booking/errors.ts';
 import type { DocumentFile } from '../../booking/types.ts';
-import { sendRequest, type FetchFn } from '../../http.ts';
+import { sendRequest, type FetchFn, type HttpResponse } from '../../http.ts';
 import { legacySign, signatureV2Headers } from './signature.ts';
 
 export interface PkfareConfig {
@@ -49,6 +49,20 @@ const HINTS: Record<string, string> = {
   B166: 'This order can only be refunded for whole journeys: choose every segment of the journey.',
 };
 
+/** The file name from a Content-Disposition header, e.g. attachment; filename="voucher.pdf". */
+export function filenameFrom(disposition: string | undefined): string | undefined {
+  if (!disposition) return undefined;
+  const encoded = disposition.match(/filename\*\s*=\s*[\w-]*''([^;]+)/i)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim());
+    } catch {
+      // fall back to the plain filename
+    }
+  }
+  return disposition.match(/filename\s*=\s*"?([^";]+)"?/i)?.[1].trim();
+}
+
 /**
  * A multipart/form-data body as PKFare's docs show it: a "param" part holding JSON (with
  * Content-Type: application/json) and the "file" part. Built by hand because FormData can
@@ -90,15 +104,21 @@ export class PkfareClient {
    * most use "Authentication", Shopping and Ticketing use "authentication".
    */
   async post<T>(path: string, payload: Record<string, unknown>, authField = 'Authentication'): Promise<T> {
-    const { auth, partnerId, partnerKey, keyId, secret } = this.#config;
-    const url = `${this.#config.baseUrl}${path}`;
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-    // With Signature V2 the credentials go in headers and the body carries no authentication object.
-    const body = JSON.stringify(
-      auth === 'legacy' ? { [authField]: { partnerId, sign: legacySign(partnerId, partnerKey!) }, ...payload } : payload,
-    );
-    if (auth === 'v2') Object.assign(headers, signatureV2Headers({ partnerId, keyId: keyId!, secret: secret! }, url, body));
-    return this.#send<T>(url, headers, body);
+    const { url, headers, body } = this.#jsonRequest(path, payload, authField);
+    return this.#unwrap<T>(await this.#request(url, headers, body));
+  }
+
+  /**
+   * POSTs JSON and expects a file back (DownloadAttachmentFile). An error comes back as the
+   * usual JSON envelope instead.
+   */
+  async download(path: string, payload: Record<string, unknown>, authField = 'authentication'): Promise<{ data: Uint8Array; type: string; name?: string }> {
+    const { url, headers, body } = this.#jsonRequest(path, payload, authField);
+    headers.Accept = '*/*';
+    const res = await this.#request(url, headers, body, undefined, true);
+    if (res.file && res.status < 300) return { data: res.file.data, type: res.file.type, name: filenameFrom(res.file.disposition) };
+    this.#unwrap(res); // throws for an error envelope
+    throw new ProviderError('pkfare', 'NO_FILE', 'PKFare answered without a file', res.body);
   }
 
   /** Uploads a file (UploadAttachmentFile). The legacy credentials travel in the "param" part. */
@@ -110,21 +130,39 @@ export class PkfareClient {
     const headers: Record<string, string> = { 'Content-Type': contentType, Accept: 'application/json' };
     // Signature V2 does not hash multipart bodies: it signs the fixed text UNSIGNED-PAYLOAD.
     if (auth === 'v2') Object.assign(headers, signatureV2Headers({ partnerId, keyId: keyId!, secret: secret! }, url, null));
-    return this.#send<T>(url, headers, body, { param, file: `${file.name} (${file.type}, ${file.data.length} bytes)` });
+    const logBody = { param, file: `${file.name} (${file.type}, ${file.data.length} bytes)` };
+    return this.#unwrap<T>(await this.#request(url, headers, body, logBody));
   }
 
-  async #send<T>(url: string, headers: Record<string, string>, body: string | Uint8Array<ArrayBuffer>, logBody?: unknown): Promise<T> {
-    const res = await sendRequest({
+  /** A signed JSON request: legacy credentials in the body, or Signature V2 headers. */
+  #jsonRequest(path: string, payload: Record<string, unknown>, authField: string) {
+    const { auth, partnerId, partnerKey, keyId, secret } = this.#config;
+    const url = `${this.#config.baseUrl}${path}`;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    // With Signature V2 the credentials go in headers and the body carries no authentication object.
+    const body = JSON.stringify(
+      auth === 'legacy' ? { [authField]: { partnerId, sign: legacySign(partnerId, partnerKey!) }, ...payload } : payload,
+    );
+    if (auth === 'v2') Object.assign(headers, signatureV2Headers({ partnerId, keyId: keyId!, secret: secret! }, url, body));
+    return { url, headers, body };
+  }
+
+  #request(url: string, headers: Record<string, string>, body: string | Uint8Array<ArrayBuffer>, logBody?: unknown, binary = false) {
+    return sendRequest({
       provider: 'pkfare',
       method: 'POST',
       url,
       headers,
       body,
       logBody,
+      binary,
       fetch: this.#fetch,
       timeoutMs: this.#config.timeoutMs,
     });
+  }
 
+  /** Returns the envelope's data, or throws its error. */
+  #unwrap<T>(res: HttpResponse): T {
     const envelope = (res.body && typeof res.body === 'object' ? res.body : {}) as Envelope;
     if (envelope.errorCode !== undefined && String(envelope.errorCode) !== '0') {
       const code = String(envelope.errorCode);

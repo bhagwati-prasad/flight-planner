@@ -11,12 +11,15 @@
 //   quoteRefund  -> OrderDetail, then RefundPricing (or CheckRefundPricing with a quote id)
 //   refund       -> OrderDetail, then RefundRequest
 //   uploadDocument -> UploadAttachmentFile (multipart/form-data)
+//   getAfterSalesStatus -> CheckRefund and CheckReimbursed
+//   downloadDocument -> DownloadAttachmentFile
 // API docs: docs/pkfare/API Docs/API Reference/Air ticket booking APIs/
 
 import { ProviderError, ValidationError } from '../../booking/errors.ts';
 import { numberPassengers, type NumberedPassenger } from '../../booking/passengers.ts';
 import type {
   AfterSalesOrder,
+  AfterSalesStatus,
   AfterSalesResult,
   AncillaryOption,
   BookedAncillary,
@@ -26,6 +29,7 @@ import type {
   BookingStatus,
   CancelResult,
   DocumentFile,
+  DownloadedFile,
   FareRules,
   FareRuleText,
   Itinerary,
@@ -42,6 +46,7 @@ import type {
   Segment,
   UploadedDocument,
   VoidRequest,
+  Voucher,
 } from '../../booking/types.ts';
 import type { PkfareClient } from './client.ts';
 
@@ -292,8 +297,35 @@ interface PkRefundData {
   lastConfirmTime?: string;
   lastComfirmTime?: string;
   passengerPriceList?: Array<{
-    solutions?: Array<{ currency: string; refundAmount?: number; nonRefundableAmount?: number; formOfPayment?: string }>;
+    firstName?: string;
+    lastName?: string;
+    solutions?: Array<
+      { currency: string; refundAmount?: number; nonRefundableAmount?: number; formOfPayment?: string } & PkVoucherFields & {
+        voucherFileId?: string;
+      }
+    >;
   }>;
+}
+
+/** Voucher fields as CheckRefund and CheckReimbursed give them (they type useFor and usageLimitation differently). */
+interface PkVoucherFields {
+  voucherNumber?: string;
+  voucherCurrency?: string;
+  voucherAmount?: number;
+  voucherValidFrom?: string;
+  voucherValidEnd?: string;
+  useFor?: string | number | Array<string | number>;
+}
+
+interface PkReimbursedData {
+  reimbursedOrderNum?: string;
+  reimbursedOrderStatus?: string;
+  payGate?: string;
+  paySerialNum?: string;
+  currency?: string;
+  reimbursedAmount?: number;
+  voucherList?: Array<PkVoucherFields & { firstName?: string; lastName?: string }>;
+  voucherFileId?: string[];
 }
 
 // ---------- mapping helpers ----------
@@ -784,6 +816,56 @@ function refundAmounts(data: PkRefundData | undefined) {
 
 const REFUND_PRICING_STATUS: Record<string, string> = { '1': 'Pricing', '2': 'Priced', '3': 'Cancelled' };
 
+const VOUCHER_USES: Record<string, string> = { '1': 'tickets', '2': 'changes', '3': 'ancillaries' };
+
+function toVoucher(v: PkVoucherFields & { firstName?: string; lastName?: string }, fileId?: string): Voucher {
+  const uses = (Array.isArray(v.useFor) ? v.useFor : String(v.useFor ?? '').split(','))
+    .map((u) => VOUCHER_USES[String(u).trim()])
+    .filter(Boolean);
+  return {
+    ...(v.firstName || v.lastName ? { passenger: `${v.firstName ?? ''} ${v.lastName ?? ''}`.trim() } : {}),
+    number: v.voucherNumber,
+    ...(v.voucherAmount !== undefined && v.voucherCurrency ? { amount: { amount: v.voucherAmount, currency: v.voucherCurrency } } : {}),
+    validFrom: v.voucherValidFrom,
+    validUntil: v.voucherValidEnd,
+    ...(uses.length ? { usableFor: uses } : {}),
+    ...(fileId ? { fileId } : {}),
+  };
+}
+
+/** Vouchers from CheckReimbursed and CheckRefund, merged by voucher number. */
+function vouchersOf(refund: PkRefundData | undefined, reimbursed: PkReimbursedData | undefined): Voucher[] {
+  const vouchers = new Map<string, Voucher>();
+  for (const v of reimbursed?.voucherList ?? []) vouchers.set(v.voucherNumber ?? `#${vouchers.size}`, toVoucher(v));
+  for (const p of refund?.passengerPriceList ?? []) {
+    for (const s of p.solutions ?? []) {
+      if (!s.voucherNumber && !s.voucherFileId) continue;
+      const key = s.voucherNumber ?? `#${vouchers.size}`;
+      const fromRefund = toVoucher({ ...s, firstName: p.firstName, lastName: p.lastName }, s.voucherFileId);
+      // Keep what CheckReimbursed said, and add what only CheckRefund knows (e.g. the file id).
+      vouchers.set(key, { ...fromRefund, ...withoutEmpty(vouchers.get(key) ?? {}), ...(s.voucherFileId ? { fileId: s.voucherFileId } : {}) });
+    }
+  }
+  return [...vouchers.values()];
+}
+
+function withoutEmpty<T extends object>(value: T): Partial<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined && v !== '')) as Partial<T>;
+}
+
+/** What to keep in `raw` when one of the status calls failed. */
+function failure(reason: unknown) {
+  return reason instanceof ProviderError ? { error: { code: reason.code, message: reason.message } } : { error: String(reason) };
+}
+
+const FILE_EXTENSIONS: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/gif': '.gif',
+  'text/plain': '.txt',
+};
+
 function orderToBooking(order: PkOrder, raw: unknown): Booking {
   const passengers = (order.passengers ?? []).map((p) => ({
     type: p.psgType,
@@ -1106,6 +1188,51 @@ export class PkfareProvider implements BookingProvider {
       refundAmount: refundAmounts(data).refundAmount,
       raw: data,
     };
+  }
+
+  async getAfterSalesStatus(orderId: string): Promise<AfterSalesStatus> {
+    // CheckRefund covers refund orders, CheckReimbursed refund and void orders: ask both and
+    // use whatever answers.
+    const [refund, reimbursed] = await Promise.allSettled([
+      this.#client.post<PkRefundData>('/json/refund-api/checkRefund', { data: { orderNum: orderId } }),
+      this.#client.post<PkReimbursedData>('/json/refundReimburse/check', { data: { orderNum: orderId } }),
+    ]);
+    if (refund.status === 'rejected' && reimbursed.status === 'rejected') throw refund.reason;
+    const r = refund.status === 'fulfilled' ? refund.value : undefined;
+    const m = reimbursed.status === 'fulfilled' ? reimbursed.value : undefined;
+
+    const vouchers = vouchersOf(r, m);
+    const attached = new Set(vouchers.map((v) => v.fileId));
+    const fileIds = (m?.voucherFileId ?? []).filter((id) => !attached.has(id));
+    return {
+      provider: this.name,
+      orderId,
+      ...(r ? { type: 'REFUND' as const } : {}),
+      status: r?.orderStatus ?? m?.reimbursedOrderStatus,
+      refundAmount: refundAmounts(r).refundAmount,
+      ...(m
+        ? {
+            reimbursement: {
+              status: m.reimbursedOrderStatus,
+              method: m.payGate,
+              ...(m.reimbursedAmount !== undefined && m.currency ? { amount: { amount: m.reimbursedAmount, currency: m.currency } } : {}),
+              reference: m.paySerialNum,
+            },
+          }
+        : {}),
+      ...(vouchers.length ? { vouchers } : {}),
+      ...(fileIds.length ? { fileIds } : {}),
+      raw: {
+        checkRefund: refund.status === 'fulfilled' ? refund.value : failure(refund.reason),
+        checkReimbursed: reimbursed.status === 'fulfilled' ? reimbursed.value : failure(reimbursed.reason),
+      },
+    };
+  }
+
+  async downloadDocument(fileId: string): Promise<DownloadedFile> {
+    const file = await this.#client.download('/json/downloadAttachmentFile', { data: { fileId } });
+    const type = file.type.split(';')[0].trim();
+    return { name: file.name ?? `${fileId}${FILE_EXTENSIONS[type] ?? ''}`, type: file.type, data: file.data };
   }
 
   async uploadDocument(file: DocumentFile): Promise<UploadedDocument> {

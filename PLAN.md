@@ -193,7 +193,7 @@ Acceptance criteria:
 | FP-42 | Amadeus: void and refund are not in the provided specs, so the routes answer 501. | 1 | Done |
 | FP-43 | UI: "Void tickets", "Refund quote" and "Request refund" on ticketed bookings, with clear warnings; the quote, its "Check again" button, and the after-sales orders are shown in the booking panel. | 2 | Done |
 | FP-45 | Partial voids and refunds (some passengers or segments), involuntary refunds with a reason, and supporting documents (UploadAttachmentFile). Void takes `{ passengers }`; refund quote and refund take `{ passengers, segments, type, reason, documentIds, pnrCancelled, quoteId }`. Documents: `POST /api/:provider/documents?name=…` with the raw file. The page has a "Void and refund options" section. | 5 | Done |
-| FP-46 | Follow refunds to the end: CheckRefund, CheckReimbursed and voucher download (DownloadAttachmentFile). OrderDetail already shows refund order status. | 3 | Later |
+| FP-46 | Follow refunds to the end. `getAfterSalesStatus(orderId)` (`GET /api/:provider/after-sales/:orderId`) gives a void or refund order's status, refund amount, reimbursement and vouchers; `downloadDocument(fileId)` (`GET /api/:provider/documents/:fileId`) returns a voucher, EMD or uploaded file. PKFare: CheckRefund and CheckReimbursed (in parallel), DownloadAttachmentFile. The page has "Check status" per after-sales order and download buttons. | 3 | Done |
 
 Acceptance criteria:
 - By default void and refund cover the whole booking, and refunds are voluntary for a personal reason. Passengers and segments are numbered from 1, in the order the booking lists them; numbers the booking does not have give 400.
@@ -201,6 +201,9 @@ Acceptance criteria:
 - PKFare: `allPaxOfOrder` is 1 only when every passenger and every segment is included, otherwise PKFare rejects it (B136). Some GDS orders can only be refunded for whole journeys (B166). The two refund APIs name the documents differently (`uploadedFileIds` for pricing, `uploadFilesIds` for the request) and type the reason differently (string, number); both are followed.
 - PKFare uploads are `multipart/form-data` with a JSON `param` part, built by hand to match the docs. With Signature V2 the `param` is `{}` and the signature uses `UNSIGNED-PAYLOAD`; the docs do not say whether `param` may be empty, so check this when testing V2 live.
 - At a quote, the mock refunds what the quote covered. PKFare checks the request against the quote itself.
+- Refund follow-up: CheckRefund only knows refund orders and CheckReimbursed knows refund and void orders, so both are asked and whichever answers is used; the status fails only if both fail. Vouchers listed by both are merged by voucher number (the two APIs type `useFor` differently; both are read). The CheckRefund docs have no example response, so its fixture is built from the schema.
+- Downloads come back as the raw file. The provider calls are sent in an `X-Provider-Calls` header (base64 JSON) so the page can still show them. A JSON answer from PKFare to a download is treated as an error.
+- The mock moves an order one status on each time it is checked (e.g. UNDER_REVIEW, REFD_PRC, REFD_TO_BE_REIM, REFD_REIMED), and pays involuntary refunds back as a voucher with a file to download.
 - A refund quote can be "not ready" (PKFare prices some refunds in the background). Asking again with its `quoteId` checks it; PKFare suggests every 10 minutes.
 - The page warns before a refund that the PNR is cancelled at once and the tickets cannot be used again, even if the refund is refused. PKFare's guide says so.
 - Buttons follow the status: issue tickets for a held booking, cancel an unpaid one, void or refund a ticketed one.

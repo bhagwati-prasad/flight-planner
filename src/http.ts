@@ -31,6 +31,8 @@ export interface HttpRequest {
   body?: string | Uint8Array<ArrayBuffer>;
   /** What to show for the body in logs and `calls`, instead of the body itself (e.g. for file uploads). */
   logBody?: unknown;
+  /** Expect a file: a response that is not JSON comes back as bytes. */
+  binary?: boolean;
   fetch: FetchFn;
   timeoutMs: number;
 }
@@ -39,6 +41,8 @@ export interface HttpResponse {
   status: number;
   /** Parsed JSON, or the raw text when the body is not JSON. */
   body: unknown;
+  /** For `binary` requests answered with a file. */
+  file?: { data: Uint8Array; type: string; disposition?: string };
 }
 
 // Values that must never appear in logs or in `calls`.
@@ -102,8 +106,16 @@ export async function sendRequest(req: HttpRequest): Promise<HttpResponse> {
       body: req.body,
       signal: AbortSignal.timeout(req.timeoutMs),
     });
-    const body = parseBody(await res.text(), res.headers.get('content-type'));
+    const contentType = res.headers.get('content-type');
     call.status = res.status;
+    if (req.binary && !contentType?.includes('json')) {
+      const data = new Uint8Array(await res.arrayBuffer());
+      const type = contentType ?? 'application/octet-stream';
+      const disposition = res.headers.get('content-disposition') ?? undefined;
+      call.responseBody = { file: `${data.length} bytes, ${type}${disposition ? `, ${disposition}` : ''}` };
+      return { status: res.status, body: null, file: { data, type, disposition } };
+    }
+    const body = parseBody(await res.text(), contentType);
     call.responseBody = maskSecrets(body);
     return { status: res.status, body };
   } catch (err) {

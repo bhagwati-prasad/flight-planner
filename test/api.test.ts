@@ -40,6 +40,12 @@ async function upload(path: string, bytes: Buffer<ArrayBuffer>, contentType = 'a
   return { status: res.status, json: (await res.json()) as any };
 }
 
+async function download(path: string) {
+  const res = await fetch(`${base}${path}`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  return { status: res.status, headers: res.headers, bytes, text: bytes.toString('utf8') };
+}
+
 async function call(method: string, path: string, body?: unknown) {
   const res = await fetch(`${base}${path}`, {
     method,
@@ -464,6 +470,75 @@ describe('REST API', () => {
       param: { authentication: { partnerId: 'PARTNER', sign: '***' } },
       file: 'passport.png (image/png, 9 bytes)',
     });
+  });
+
+  it('follows an involuntary refund to a voucher, and downloads it', async () => {
+    const { id } = await mockBooking();
+    const doc = await upload('/mock/documents?name=certificate.pdf', Buffer.from('%PDF-1.4'));
+    const refund = await call('POST', `/mock/bookings/${id}/refund`, {
+      type: 'INVOLUNTARY',
+      reason: 'SCHEDULE_CHANGE',
+      documentIds: [doc.json.data.id],
+    });
+    const orderId = refund.json.data.orderId;
+
+    const statuses = [];
+    let status: any;
+    for (let i = 0; i < 4; i++) {
+      status = (await call('GET', `/mock/after-sales/${orderId}`)).json.data;
+      statuses.push(status.status);
+    }
+    assert.deepEqual(statuses, ['REFD_PRC', 'REFD_TO_BE_REIM', 'REFD_REIMED', 'REFD_REIMED']);
+    assert.deepEqual(status.reimbursement, {
+      status: 'Reimbursed',
+      method: 'Voucher',
+      amount: refund.json.data.refundAmount,
+      reference: `VOUCHER-${orderId}`,
+    });
+    const [voucher] = status.vouchers;
+    assert.deepEqual(voucher.usableFor, ['tickets', 'changes']);
+    assert.equal(voucher.passenger, 'James Walker');
+
+    // Refreshing the booking shows the new status too.
+    const read = await call('GET', `/mock/bookings/${id}`);
+    assert.equal(read.json.data.afterSales[0].status, 'REFD_REIMED');
+
+    const file = await download(`/mock/documents/${voucher.fileId}`);
+    assert.equal(file.status, 200);
+    assert.match(file.headers.get('content-type')!, /^text\/plain/);
+    assert.match(file.headers.get('content-disposition')!, new RegExp(`^attachment; filename="?voucher-${voucher.number}\\.txt"?$`));
+    assert.match(file.text, new RegExp(`Voucher number: ${voucher.number}`));
+    const calls = JSON.parse(Buffer.from(file.headers.get('x-provider-calls')!, 'base64').toString('utf8'));
+    assert.equal(calls[0].url, 'mock://download');
+  });
+
+  it('follows a void to a refund to the prepaid account', async () => {
+    const { id } = await mockBooking();
+    const voided = await call('POST', `/mock/bookings/${id}/void`);
+    let status: any;
+    for (let i = 0; i < 2; i++) status = (await call('GET', `/mock/after-sales/${voided.json.data.orderId}`)).json.data;
+    assert.deepEqual([status.type, status.status, status.reimbursement.method], ['VOID', 'VOID_REIMED', 'Prepay']);
+    assert.equal(status.vouchers, undefined);
+  });
+
+  it('downloads an uploaded document back', async () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]);
+    const doc = await upload('/mock/documents?name=passport.png', bytes);
+    const file = await download(`/mock/documents/${doc.json.data.id}`);
+    assert.equal(file.headers.get('content-type'), 'image/png');
+    assert.deepEqual(file.bytes, bytes);
+  });
+
+  it('answers unknown orders and files with a JSON error', async () => {
+    const order = await call('GET', '/mock/after-sales/REFUND00000000');
+    assert.deepEqual([order.status, order.json.error.code], [502, 'NOT_FOUND']);
+    const file = await download('/mock/documents/nope');
+    assert.equal(file.status, 502);
+    assert.match(file.headers.get('content-type')!, /json/);
+    assert.equal(JSON.parse(file.text).error.code, 'NOT_FOUND');
+    for (const path of ['/amadeus/after-sales/1', '/amadeus/documents/1']) {
+      assert.equal((await download(path)).status, 501, path);
+    }
   });
 
   it('answers 501 for void and refund where the provider has no such API', async () => {

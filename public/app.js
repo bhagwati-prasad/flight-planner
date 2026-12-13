@@ -16,6 +16,8 @@ const state = {
   afterSalesResult: null,
   /** What to void or refund: passengers, segments, type, reason, documents. */
   afterSalesForm: null,
+  /** The last status check of a void or refund order of the booking on screen. */
+  afterSalesStatus: null,
 };
 
 // ---------- small helpers ----------
@@ -553,9 +555,14 @@ function renderAfterSalesForm(booking) {
         h('input', { type: 'file', multiple: true, id: 'document-files' }),
         h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondary', onclick: uploadDocuments }, 'Upload')),
         form.documents.map((d) =>
-          checkbox(`${d.name} (${d.id})`, d.include, (on) => {
-            d.include = on;
-          }),
+          h(
+            'div',
+            { class: 'document' },
+            checkbox(`${d.name} (${d.id})`, d.include, (on) => {
+              d.include = on;
+            }),
+            h('button', { type: 'button', class: 'link', onclick: () => downloadFile(d.id) }, 'Download'),
+          ),
         ),
       ),
     ),
@@ -628,18 +635,119 @@ function renderAfterSales(booking) {
       h(
         'table',
         {},
-        h('thead', {}, h('tr', {}, ['After-sales order', 'Type', 'Passengers', 'Status', 'Created'].map((t) => h('th', {}, t)))),
+        h('thead', {}, h('tr', {}, ['After-sales order', 'Type', 'Passengers', 'Status', 'Created', ''].map((t) => h('th', {}, t)))),
         h(
           'tbody',
           {},
           booking.afterSales.map((o) =>
-            h('tr', {}, h('td', {}, o.id), h('td', {}, o.type), h('td', {}, o.passengers?.join(', ') ?? ''), h('td', {}, o.status ?? ''), h('td', {}, o.createdTime ?? '')),
+            h(
+              'tr',
+              {},
+              h('td', {}, o.id),
+              h('td', {}, o.type),
+              h('td', {}, o.passengers?.join(', ') ?? ''),
+              h('td', {}, o.status ?? ''),
+              h('td', {}, o.createdTime ?? ''),
+              h('td', {}, o.type === 'CHANGE' ? '' : h('button', { type: 'button', class: 'link', onclick: () => checkAfterSales(o.id) }, 'Check status')),
+            ),
           ),
         ),
       ),
     );
   }
+  const checked = state.afterSalesStatus;
+  if (checked && booking.afterSales?.some((o) => o.id === checked.orderId)) parts.push(renderAfterSalesStatus(checked));
   return parts;
+}
+
+function renderAfterSalesStatus(st) {
+  const r = st.reimbursement;
+  const facts = [
+    ['Order', `${st.orderId}${st.type ? ` (${st.type})` : ''}`],
+    ['Status', st.status],
+    ['Refund', formatAmount(st.refundAmount)],
+    ['Reimbursement', r?.status],
+    ['Paid back as', r?.method],
+    ['Paid back', formatAmount(r?.amount)],
+    ['Payment reference', r?.reference],
+  ].filter(([, value]) => value);
+  return h(
+    'div',
+    { class: 'rules' },
+    h('h3', {}, 'Refund and void status'),
+    h('dl', { class: 'facts' }, facts.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
+    r ? null : h('p', { class: 'muted' }, 'Not paid back yet. PKFare suggests checking once or twice a day.'),
+    st.vouchers?.length
+      ? h(
+          'table',
+          {},
+          h('thead', {}, h('tr', {}, ['Voucher', 'Passenger', 'Amount', 'Valid', 'Use for', ''].map((t) => h('th', {}, t)))),
+          h(
+            'tbody',
+            {},
+            st.vouchers.map((v) =>
+              h(
+                'tr',
+                {},
+                h('td', {}, v.number ?? ''),
+                h('td', {}, v.passenger ?? ''),
+                h('td', {}, formatAmount(v.amount)),
+                h('td', {}, [v.validFrom, v.validUntil].filter(Boolean).join(' to ')),
+                h('td', {}, v.usableFor?.join(', ') ?? ''),
+                h('td', {}, v.fileId ? h('button', { type: 'button', class: 'link', onclick: () => downloadFile(v.fileId) }, 'Download') : ''),
+              ),
+            ),
+          ),
+        )
+      : null,
+    st.fileIds?.length
+      ? h('p', {}, 'Files: ', st.fileIds.map((id) => h('button', { type: 'button', class: 'link', onclick: () => downloadFile(id) }, id)))
+      : null,
+    jsonDetails('Raw status', st.raw),
+  );
+}
+
+async function checkAfterSales(orderId) {
+  try {
+    const st = await api('GET', providerPath(`/after-sales/${encodeURIComponent(orderId)}`));
+    state.afterSalesStatus = st;
+    state.afterSalesResult = null; // the request notice is out of date once there is a status
+    // Show the new status in the table without reading the whole booking again.
+    const listed = state.booking.afterSales?.find((o) => o.id === orderId);
+    if (listed && st.status) listed.status = st.status;
+    renderBooking(state.booking);
+  } catch {
+    // error already shown
+  }
+}
+
+/** Downloads a file through the app and saves it. Provider calls come in the X-Provider-Calls header. */
+async function downloadFile(fileId) {
+  showError(null);
+  const path = providerPath(`/documents/${encodeURIComponent(fileId)}`);
+  try {
+    const res = await fetch(path);
+    if (res.headers.get('content-type')?.includes('json')) {
+      const payload = await res.json();
+      showCalls(`GET ${path}`, payload.calls ?? []);
+      showError(payload.error ?? { code: `HTTP_${res.status}`, message: 'Download failed' });
+      return;
+    }
+    const encoded = res.headers.get('x-provider-calls');
+    const calls = encoded ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)))) : [];
+    showCalls(`GET ${path}`, calls);
+    const disposition = res.headers.get('content-disposition') ?? '';
+    const encodedName = disposition.match(/filename\*=[\w-]*''([^;]+)/i)?.[1];
+    const name = encodedName ? decodeURIComponent(encodedName) : (disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? fileId);
+    const url = URL.createObjectURL(await res.blob());
+    const link = h('a', { href: url, download: name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  } catch (err) {
+    showError({ code: 'NETWORK', message: err.message });
+  }
 }
 
 function renderBooking(booking) {
@@ -647,6 +755,7 @@ function renderBooking(booking) {
     state.refundQuote = null;
     state.afterSalesResult = null;
     state.afterSalesForm = newAfterSalesForm(booking);
+    state.afterSalesStatus = null;
   }
   state.booking = booking;
   // Each action only where it makes sense: pay for a held booking, cancel an unpaid one,
