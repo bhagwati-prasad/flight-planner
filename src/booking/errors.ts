@@ -45,6 +45,13 @@ export class NotConfiguredError extends AppError {
   }
 }
 
+/** The provider does not offer this step (501). */
+export class NotSupportedError extends AppError {
+  constructor(provider: string, step: string) {
+    super(501, 'NOT_SUPPORTED', `${provider} does not support ${step}`, { provider });
+  }
+}
+
 /** The provider rejected the request or could not be reached (502). `code` is the provider's own code. */
 export class ProviderError extends AppError {
   constructor(provider: string, code: string, message: string, details?: unknown) {

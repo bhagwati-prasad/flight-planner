@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
+import type { BookingProvider } from '../src/booking/types.ts';
 import { createProviders } from '../src/providers/index.ts';
+import { MockProvider } from '../src/providers/mock/mock-provider.ts';
 import { legacySign } from '../src/providers/pkfare/signature.ts';
 import { fakeFetch, fixture, silenceLogs } from './helpers.ts';
 
@@ -204,6 +206,46 @@ describe('REST API', () => {
     const everything = JSON.stringify([pk.json, am.json]);
     for (const secret of ['PARTNER-KEY', legacySign('PARTNER', 'PARTNER-KEY'), 'CLIENT-SECRET', 'secret-token']) {
       assert.ok(!everything.includes(secret), `${secret} leaked`);
+    }
+  });
+
+  it('returns fare rules for a priced offer', async () => {
+    const search = await call('POST', '/mock/search', oneWay);
+    const unpriced = await call('POST', '/mock/fare-rules', { offerId: search.json.data[1].id });
+    assert.equal(unpriced.status, 400);
+    assert.match(unpriced.json.error.message, /Price the offer first .* ask for fare rules/);
+
+    const priced = await call('POST', '/mock/price', { offerId: search.json.data[1].id });
+    const rules = await call('POST', '/mock/fare-rules', { offerId: priced.json.data.id });
+    assert.equal(rules.status, 200);
+    assert.deepEqual(rules.json.data.penalties[0], { type: 'REFUND', noShow: false, allowed: false, when: 'Before departure' });
+    assert.match(rules.json.data.texts[0].text, /^PE.PENALTIES/);
+    assert.equal(rules.json.calls[0].url, 'mock://fare-rules');
+  });
+
+  it('answers 501 for a provider without fare rules', async () => {
+    const mock = new MockProvider();
+    const noRules: BookingProvider = {
+      name: 'mock',
+      search: mock.search.bind(mock),
+      price: mock.price.bind(mock),
+      book: mock.book.bind(mock),
+      issueTicket: mock.issueTicket.bind(mock),
+      getBooking: mock.getBooking.bind(mock),
+      cancel: mock.cancel.bind(mock),
+    };
+    const local = createApp([{ name: 'mock', label: 'Mock', provider: noRules, missing: [] }]).listen(0);
+    await new Promise((resolve) => local.once('listening', resolve));
+    try {
+      const res = await fetch(`http://localhost:${(local.address() as AddressInfo).port}/api/mock/fare-rules`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ offerId: 'anything' }),
+      });
+      assert.equal(res.status, 501);
+      assert.equal(((await res.json()) as any).error.code, 'NOT_SUPPORTED');
+    } finally {
+      local.close();
     }
   });
 

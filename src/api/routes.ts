@@ -3,7 +3,7 @@
 // `calls` lists the requests this app made to the provider.
 
 import { Router, type Request, type Response } from 'express';
-import { AppError, NotConfiguredError, NotFoundError, ValidationError } from '../booking/errors.ts';
+import { AppError, NotConfiguredError, NotFoundError, NotSupportedError, ValidationError } from '../booking/errors.ts';
 import type { BookingProvider, Offer, PricedOffer, Price } from '../booking/types.ts';
 import { callLog, type ProviderCall } from '../http.ts';
 import type { ProviderEntry } from '../providers/index.ts';
@@ -66,6 +66,14 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
     return offer;
   };
 
+  const findPricedOffer = (provider: BookingProvider, offerId: string, nextStep: string): PricedOffer => {
+    const offer = findOffer(provider, offerId);
+    if (!isPriced(offer)) {
+      throw new ValidationError(`Price the offer first (POST /api/:provider/price), then ${nextStep} with the offerId it returns`);
+    }
+    return offer;
+  };
+
   router.get('/providers', (_req, res) => {
     const data = providers.map(({ name, label, provider, missing }) => ({ name, label, configured: !!provider, missing }));
     res.json({ data });
@@ -89,12 +97,17 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
   );
 
   router.post(
+    '/:provider/fare-rules',
+    handle(async (provider, req) => {
+      if (!provider.getFareRules) throw new NotSupportedError(provider.name, 'fare rules');
+      return provider.getFareRules(findPricedOffer(provider, parseOfferId(req.body), 'ask for fare rules'));
+    }),
+  );
+
+  router.post(
     '/:provider/bookings',
     handle(async (provider, req) => {
-      const offer = findOffer(provider, parseOfferId(req.body));
-      if (!isPriced(offer)) {
-        throw new ValidationError('Price the offer first (POST /api/:provider/price), then book with the offerId it returns');
-      }
+      const offer = findPricedOffer(provider, parseOfferId(req.body), 'book');
       const { passengers, contact } = parseBookingDetails(req.body, offer);
       return provider.book({ offer, passengers, contact });
     }),

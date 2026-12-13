@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { ProviderError } from '../src/booking/errors.ts';
 import type { Passenger, PricedOffer } from '../src/booking/types.ts';
 import { PkfareClient, readPkfareConfig, type PkfareConfig } from '../src/providers/pkfare/client.ts';
-import { PkfareProvider, type PkOfferRaw } from '../src/providers/pkfare/provider.ts';
+import { PkfareProvider, pkfarePenalties, type PkOfferRaw } from '../src/providers/pkfare/provider.ts';
 import { canonicalQuery, legacySign, signV2, stringToSignV2 } from '../src/providers/pkfare/signature.ts';
 import { fakeFetch, fixture, silenceLogs } from './helpers.ts';
 
@@ -336,5 +336,99 @@ describe('PKFare booking flow', () => {
     const result = await provider.cancel('917132752968703001');
     assert.deepEqual(requests[0].body.cancel, { orderNum: '917132752968703001' });
     assert.equal(result.status, 'cancelled');
+  });
+});
+
+describe('PKFare fare rules', () => {
+  async function pricedTimeTierOffer() {
+    const { provider, requests } = providerWith([
+      ['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })],
+      ['precisePricing_V12', () => ({ body: fixture('pkfare/pricing-time-tiers.json') })],
+      ['penaltyV4', () => ({ body: fixture('pkfare/penalty-text.json') })],
+    ]);
+    const [offer] = await provider.search(roundTrip);
+    return { provider, requests, priced: await provider.price({ ...offer, passengers: { adults: 1, children: 1, infants: 0 } }) };
+  }
+
+  it('sends the priced solution and journeys to Penalty V4', async () => {
+    const { provider, requests, priced } = await pricedTimeTierOffer();
+    await provider.getFareRules(priced);
+    const sent = requests.find((r) => r.path === '/json/penaltyV4')!.body;
+    const raw = priced.raw as PkOfferRaw;
+    assert.ok(sent.Authentication);
+    assert.equal(sent.penalty.solutionId, raw.solution.solutionId);
+    assert.equal(sent.penalty.journeys.journey_0[0].flightNum, priced.itineraries[0].segments[0].flightNumber);
+    assert.equal(sent.penalty.journeys.journey_1.length, priced.itineraries[1].segments.length);
+  });
+
+  it('maps time-tiered mini rules to one penalty per time window', async () => {
+    const { provider, priced } = await pricedTimeTierOffer();
+    const rules = await provider.getFareRules(priced);
+
+    // 4 rules x 2 time windows; the same for both segments and both passenger types, so merged
+    assert.equal(rules.penalties.length, 8);
+    assert.deepEqual(rules.penalties[0], {
+      type: 'REFUND',
+      noShow: false,
+      allowed: true,
+      when: 'Before any flight is used, from 365 days before departure to 7 days before departure',
+      passengerTypes: ['ADT', 'CHD'],
+      segments: [1, 2],
+      fee: { amount: 140, currency: 'USD' },
+    });
+    assert.deepEqual(rules.penalties[1], {
+      type: 'REFUND',
+      noShow: false,
+      allowed: false,
+      when: 'Before any flight is used, from 7 days before departure to departure',
+      passengerTypes: ['ADT', 'CHD'],
+      segments: [1, 2],
+    });
+    const outboundUsedChange = rules.penalties.find((p) => p.type === 'CHANGE' && p.when?.startsWith('After the outbound') && p.allowed);
+    assert.ok(outboundUsedChange?.fee);
+
+    assert.equal(rules.texts[0].title, 'Fare rules HKG-MNL');
+    assert.match(rules.texts[0].text, /^RULE APPLICATION AND OTHER CONDITIONS/);
+  });
+
+  it('reads the "isPermited" spelling and drops duplicate rules', () => {
+    const solution = fixture('pkfare/pricing-roundtrip.json').data.solution;
+    const penalties = pkfarePenalties(solution.miniRuleMap, 'USD');
+    assert.equal(penalties.length, 8); // 16 listed per segment group, 8 distinct, same for every segment and passenger
+    assert.ok(penalties.every((p) => p.allowed === false));
+    assert.ok(penalties.every((p) => p.segments?.join() === '1,2' && p.passengerTypes?.join() === 'ADT,CHD'));
+    assert.equal(penalties.filter((p) => p.noShow).length, 4);
+  });
+
+  it('only merges rules that are really the same', () => {
+    const refund = (isPermitted: number) => ({ penaltyType: 0, when: 2, isPermitted });
+    const penalties = pkfarePenalties(
+      {
+        ADT: [
+          { segmentIndex: [1], miniRules: [refund(1)] },
+          { segmentIndex: [2], miniRules: [refund(0)] },
+        ],
+        CHD: [{ segmentIndex: [1], miniRules: [refund(1)] }],
+      },
+      'USD',
+    );
+    assert.deepEqual(
+      penalties.map((p) => [p.allowed, p.passengerTypes, p.segments]),
+      [
+        [true, ['ADT', 'CHD'], [1]],
+        [false, ['ADT'], [2]],
+      ],
+    );
+  });
+
+  it('passes a remark-only Penalty answer through as text', async () => {
+    const { provider } = providerWith([
+      ['precisePricing_V12', () => ({ body: fixture('pkfare/pricing-roundtrip.json') })],
+      ['penaltyV4', () => ({ body: fixture('pkfare/penalty-remark.json') })],
+      ['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })],
+    ]);
+    const [offer] = await provider.search(roundTrip);
+    const rules = await provider.getFareRules(await provider.price(offer));
+    assert.deepEqual(rules.texts, [{ title: 'Fare rules 1', text: 'Refer to structured rules.' }]);
   });
 });

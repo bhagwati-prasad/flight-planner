@@ -220,6 +220,7 @@ function renderPriced(offer) {
   if (offer.priceChanged) {
     notes.push(h('div', { class: 'notice' }, `The price changed from ${formatMoney(offer.previousPrice)} to ${formatMoney(offer.price)}. Book only if the new price is fine.`));
   }
+  $('#fare-rules').replaceChildren();
   $('#priced').replaceChildren(
     ...notes,
     h(
@@ -248,6 +249,70 @@ function renderPriced(offer) {
   for (let i = 1; i <= children; i++) sets.push(passengerFieldset('CHD', i, offer.documentRequired));
   for (let i = 1; i <= infants; i++) sets.push(passengerFieldset('INF', i, offer.documentRequired));
   $('#passenger-fields').replaceChildren(...sets);
+}
+
+const RULE_TYPES = { REFUND: 'Refund', CHANGE: 'Change', OTHER: 'Other' };
+
+function formatFee(rule) {
+  if (rule.feePercent !== undefined) return `${rule.feePercent}% of fare`;
+  if (!rule.fee) return '';
+  if (rule.fee.amount === 0 && !rule.maxFee) return 'Free';
+  return `${rule.maxFee ? 'Up to ' : ''}${formatMoney({ total: rule.fee.amount, currency: rule.fee.currency })}`;
+}
+
+function renderFareRules(rules) {
+  const allowed = (rule) => (rule.allowed === true ? 'Yes' : rule.allowed === false ? 'No' : 'Depends');
+  const penalties = rules.penalties.length
+    ? h(
+        'table',
+        {},
+        h(
+          'thead',
+          {},
+          h('tr', {}, ['Passenger', 'Rule', 'When', 'Allowed', 'Fee', 'Segments', 'Note'].map((title) => h('th', {}, title))),
+        ),
+        h(
+          'tbody',
+          {},
+          rules.penalties.map((rule) =>
+            h(
+              'tr',
+              {},
+              h('td', {}, rule.passengerTypes?.join(', ') ?? 'All'),
+              h('td', {}, `${RULE_TYPES[rule.type] ?? rule.type}${rule.noShow ? ' (no-show)' : ''}`),
+              h('td', {}, rule.when ?? ''),
+              h('td', { class: `allowed ${allowed(rule).toLowerCase()}` }, allowed(rule)),
+              h('td', {}, formatFee(rule)),
+              h('td', {}, rule.segments?.join(', ') ?? ''),
+              h('td', {}, rule.note ?? ''),
+            ),
+          ),
+        ),
+      )
+    : h('p', { class: 'muted' }, 'No structured refund or change rules from this provider.');
+
+  $('#fare-rules').replaceChildren(
+    h(
+      'div',
+      { class: 'rules' },
+      h('h3', {}, 'Fare rules'),
+      penalties,
+      rules.texts.length
+        ? rules.texts.map((t) => h('details', {}, h('summary', {}, t.title), h('pre', {}, t.text)))
+        : h('p', { class: 'muted' }, 'No rule text from this provider.'),
+      jsonDetails('Raw fare rules', rules.raw),
+    ),
+  );
+}
+
+async function loadFareRules() {
+  if (!state.priced) return;
+  try {
+    renderFareRules(await api('POST', providerPath('/fare-rules'), { offerId: state.priced.id }));
+    $('#fare-rules').scrollIntoView({ behavior: 'smooth' });
+  } catch {
+    // error already shown
+  }
 }
 
 function renderBooking(booking) {
@@ -450,6 +515,7 @@ $('#search-form').addEventListener('submit', search);
 $('#book-form').addEventListener('submit', book);
 $('#fill-test-data').addEventListener('click', fillTestData);
 $('#reprice').addEventListener('click', () => state.priced && priceOffer(state.priced.id));
+$('#show-fare-rules').addEventListener('click', loadFareRules);
 $('#lookup-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const id = new FormData(event.target).get('bookingId').trim();

@@ -53,6 +53,7 @@ time taken, request and response bodies, with secrets masked).
 | `GET /api/providers` | | Providers and whether each one is configured |
 | `POST /api/:provider/search` | `SearchRequest` | `Offer[]` |
 | `POST /api/:provider/price` | `{ offerId }` | `PricedOffer` (with `priceChanged`) |
+| `POST /api/:provider/fare-rules` | `{ offerId }` (`offerId` of a priced offer) | `FareRules` |
 | `POST /api/:provider/bookings` | `{ offerId, passengers, contact }` (`offerId` of a priced offer) | `Booking` |
 | `GET /api/:provider/bookings/:id` | | `Booking` |
 | `POST /api/:provider/bookings/:id/ticket` | | `Booking` |
@@ -151,14 +152,20 @@ Acceptance criteria:
 | FP-30 | Booking panel with Refresh, Issue ticket and Cancel, plus a "look up a booking by ID" box. | 2 | Done |
 | FP-31 | "Provider calls" panel showing every request and response from the last action. | 2 | Done |
 
-### FP-E7: Fare rules and penalties (Later)
+### FP-E7: Fare rules and penalties (Done; not yet tested against the live providers)
 
 | Key | Story | Points | Status |
 | --- | --- | --- | --- |
-| FP-32 | Add an optional `getFareRules(offer)` to the interface. The route returns 501 for providers that lack it. | 2 | Later |
-| FP-33 | PKFare: Penalty V4. | 3 | Later |
-| FP-34 | Amadeus: pricing with `include=detailed-fare-rules`. | 3 | Later |
-| FP-35 | UI: "Fare rules" button on a priced offer. | 1 | Later |
+| FP-32 | Add an optional `getFareRules(offer)` to the interface, with `FareRules` (structured `penalties` plus rule `texts`). `POST /api/:provider/fare-rules` returns 501 for providers that lack it. The mock has it. | 2 | Done |
+| FP-33 | PKFare: structured rules from the PrecisePricing `miniRuleMap` (including time windows and fees), plus the rule text from Penalty V4. | 3 | Done |
+| FP-34 | Amadeus: pricing with `include=detailed-fare-rules`, mapping `fareRules.rules` and the detailed fare notes. | 3 | Done |
+| FP-35 | UI: "Fare rules" button on a priced offer, showing a rules table and the rule text. | 1 | Done |
+
+Acceptance criteria:
+- Fare rules need a priced offer, just like booking. An unpriced `offerId` gives 400.
+- Each penalty says whether a refund or change is allowed (yes, no, or depends on the airline), the fee (fixed, maximum, or percentage), when it applies, and which passenger types and segments it covers.
+- PKFare: PKFare asks for Penalty V4 within 30 minutes of PrecisePricing, which matches the offer store's 30-minute expiry. Rules that repeat for several segments or passenger types are merged into one row.
+- Amadeus: `notApplicable: true` means not allowed, and `maxPenaltyAmount` is shown as "up to". The spec has no example with fare rules, so the tests build one from the documented schema.
 
 ### FP-E8: Ancillaries: bags and seats (Later)
 

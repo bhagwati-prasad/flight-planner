@@ -162,6 +162,43 @@ export interface CancelResult {
   raw: unknown;
 }
 
+/** One refund or change rule, e.g. "changes allowed up to 7 days before departure for USD 140". */
+export interface PenaltyRule {
+  /** REFUND, CHANGE (exchange, reissue, rebook) or OTHER. */
+  type: 'REFUND' | 'CHANGE' | 'OTHER';
+  /** True when the rule is about not showing up for the flight. */
+  noShow: boolean;
+  /** false: not allowed. true: allowed, possibly for a fee. undefined: depends on the airline, or not stated. */
+  allowed?: boolean;
+  /** Fixed fee. With `maxFee` set it is only the maximum. */
+  fee?: { amount: number; currency: string };
+  maxFee?: boolean;
+  /** Fee as a percentage of the fare. */
+  feePercent?: number;
+  /** When the rule applies, in words, e.g. "Before any flight is used, from 7 days before departure to departure". */
+  when?: string;
+  /** Passenger types the rule covers; undefined means all. */
+  passengerTypes?: PassengerType[];
+  /** Segment numbers (1-based, across the whole trip) the rule covers, when the provider says. */
+  segments?: number[];
+  note?: string;
+}
+
+/** A block of fare rule text, as the airline or GDS writes it. */
+export interface FareRuleText {
+  title: string;
+  text: string;
+}
+
+export interface FareRules {
+  provider: string;
+  /** Structured refund and change rules, when the provider gives them. */
+  penalties: PenaltyRule[];
+  /** The full rule text. */
+  texts: FareRuleText[];
+  raw: unknown;
+}
+
 /** The booking flow every provider implements. */
 export interface BookingProvider {
   readonly name: string;
@@ -183,4 +220,9 @@ export interface BookingProvider {
 
   /** Cancel a booking that has not been ticketed. */
   cancel(bookingId: string): Promise<CancelResult>;
+
+  // ---- Optional steps. The REST API answers 501 for a provider that does not have them. ----
+
+  /** Refund and change rules for a priced offer. */
+  getFareRules?(offer: PricedOffer): Promise<FareRules>;
 }

@@ -5,6 +5,7 @@
 //   issueTicket  -> POST /v1/booking/flight-orders/{id}/issuance
 //   getBooking   -> GET  /v1/booking/flight-orders/{id}
 //   cancel       -> DELETE /v1/booking/flight-orders/{id}
+//   getFareRules -> POST /v1/shopping/flight-offers/pricing?include=detailed-fare-rules
 // API specs: docs/amadeus-api/
 
 import { ProviderError } from '../../booking/errors.ts';
@@ -15,10 +16,12 @@ import type {
   BookingProvider,
   CancelResult,
   Contact,
+  FareRules,
   Itinerary,
   Offer,
   PassengerCounts,
   PassengerType,
+  PenaltyRule,
   PricedOffer,
   SearchRequest,
 } from '../../booking/types.ts';
@@ -57,6 +60,31 @@ export interface AmFlightOffer {
   price: { currency: string; total: string; base?: string; grandTotal?: string };
   validatingAirlineCodes?: string[];
   travelerPricings?: AmTravelerPricing[];
+  /** Structured rules, when the search or pricing asked for them. */
+  fareRules?: { currency?: string; rules?: AmTermAndCondition[] };
+}
+
+interface AmTermAndCondition {
+  category?: string;
+  circumstances?: string;
+  notApplicable?: boolean;
+  maxPenaltyAmount?: string;
+  descriptions?: Array<{ descriptionType?: string; text?: string }>;
+}
+
+interface AmDetailedFareRules {
+  fareBasis?: string;
+  name?: string;
+  fareNotes?: AmTermAndCondition;
+  segmentId?: string;
+}
+
+interface AmPricingResponse {
+  data?: {
+    flightOffers?: AmFlightOffer[];
+    bookingRequirements?: { travelerRequirements?: Array<{ documentRequired?: boolean }> };
+  };
+  included?: { 'detailed-fare-rules'?: Record<string, AmDetailedFareRules> | AmDetailedFareRules[] };
 }
 
 interface AmFlightOrder {
@@ -176,6 +204,65 @@ function toTraveler(travelerId: string, p: NumberedPassenger, contact: Contact) 
   };
 }
 
+const CATEGORY_TYPES: Record<string, PenaltyRule['type']> = {
+  REFUND: 'REFUND',
+  CANCELLATION: 'REFUND',
+  EXCHANGE: 'CHANGE',
+  REISSUE: 'CHANGE',
+  REBOOK: 'CHANGE',
+  REVALIDATION: 'CHANGE',
+};
+
+/** A TermAndCondition: notApplicable means not allowed; maxPenaltyAmount is the highest fee. */
+function toPenalty(rule: AmTermAndCondition, currency: string, segments?: number[]): PenaltyRule {
+  const maxFee = rule.maxPenaltyAmount === undefined ? NaN : Number(rule.maxPenaltyAmount);
+  const penalty: PenaltyRule = {
+    type: CATEGORY_TYPES[rule.category ?? ''] ?? 'OTHER',
+    noShow: /no.?show/i.test(rule.circumstances ?? ''),
+    allowed: rule.notApplicable === true ? false : rule.notApplicable === false || !Number.isNaN(maxFee) ? true : undefined,
+  };
+  if (rule.circumstances) penalty.when = rule.circumstances;
+  if (!Number.isNaN(maxFee) && !rule.notApplicable) {
+    penalty.fee = { amount: maxFee, currency };
+    penalty.maxFee = true;
+  }
+  if (segments?.length) penalty.segments = segments;
+  if (rule.category && rule.category !== 'REFUND' && rule.category !== 'EXCHANGE') penalty.note = `Amadeus category ${rule.category}`;
+  return penalty;
+}
+
+/** included["detailed-fare-rules"] is a map keyed by fare basis; accept a list or a single entry too. */
+function detailedRulesOf(res: AmPricingResponse): AmDetailedFareRules[] {
+  const value = res.included?.['detailed-fare-rules'];
+  if (!value) return [];
+  if (Array.isArray(value)) return value;
+  if ('fareNotes' in value || 'fareBasis' in value) return [value as AmDetailedFareRules];
+  return Object.values(value);
+}
+
+function fareRulesOf(res: AmPricingResponse, requested: AmFlightOffer): FareRules {
+  const offer = res.data?.flightOffers?.[0] ?? requested;
+  const currency = offer.fareRules?.currency ?? offer.price.currency;
+  // Amadeus segment ids ("40", "41"...) -> position in the trip (1, 2...)
+  const segmentIds = offer.itineraries.flatMap((it) => it.segments.map((s) => s.id));
+  const positionOf = (id?: string) => (id && segmentIds.includes(id) ? [segmentIds.indexOf(id) + 1] : undefined);
+  const detailed = detailedRulesOf(res);
+
+  const penalties = [
+    ...(offer.fareRules?.rules ?? requested.fareRules?.rules ?? []).map((rule) => toPenalty(rule, currency)),
+    ...detailed.filter((d) => d.fareNotes?.category).map((d) => toPenalty(d.fareNotes!, currency, positionOf(d.segmentId))),
+  ];
+  const texts = detailed.flatMap((d) =>
+    (d.fareNotes?.descriptions ?? []).map((description) => ({
+      title: [d.fareBasis, d.name, d.segmentId && `segment ${positionOf(d.segmentId)?.[0] ?? d.segmentId}`, description.descriptionType]
+        .filter(Boolean)
+        .join(' · '),
+      text: description.text ?? '',
+    })),
+  );
+  return { provider: 'amadeus', penalties, texts, raw: res };
+}
+
 function orderToBooking(order: AmFlightOrder, raw: unknown): Booking {
   const offer = order.flightOffers?.[0];
   // The Amadeus record locator has originSystemCode "1A" (or "GDS"); others are airline records.
@@ -259,12 +346,7 @@ export class AmadeusProvider implements BookingProvider {
   }
 
   async price(offer: Offer): Promise<PricedOffer> {
-    const res = await this.#client.request<{
-      data?: {
-        flightOffers?: AmFlightOffer[];
-        bookingRequirements?: { travelerRequirements?: Array<{ documentRequired?: boolean }> };
-      };
-    }>({
+    const res = await this.#client.request<AmPricingResponse>({
       method: 'POST',
       path: '/v1/shopping/flight-offers/pricing',
       body: { data: { type: 'flight-offers-pricing', flightOffers: [offer.raw] } },
@@ -273,6 +355,16 @@ export class AmadeusProvider implements BookingProvider {
     if (!priced) throw new ProviderError(this.name, 'NO_OFFER', 'Pricing returned no flight offer', res);
     const requirements = res.data?.bookingRequirements?.travelerRequirements ?? [];
     return { ...toOffer(priced), priced: true, documentRequired: requirements.some((r) => r.documentRequired) };
+  }
+
+  async getFareRules(offer: PricedOffer): Promise<FareRules> {
+    // Prices the offer again, asking Amadeus to include the detailed fare rules.
+    const res = await this.#client.request<AmPricingResponse>({
+      method: 'POST',
+      path: '/v1/shopping/flight-offers/pricing?include=detailed-fare-rules',
+      body: { data: { type: 'flight-offers-pricing', flightOffers: [offer.raw] } },
+    });
+    return fareRulesOf(res, offer.raw as AmFlightOffer);
   }
 
   async book({ offer, passengers, contact }: BookRequest): Promise<Booking> {

@@ -5,6 +5,7 @@
 //   issueTicket  -> OrderPricing V6, then Ticketing, then OrderDetail V14
 //   getBooking   -> OrderDetail V14
 //   cancel       -> CancelOrder
+//   getFareRules -> miniRuleMap from PrecisePricing, plus Penalty V4 text
 // API docs: docs/pkfare/API Docs/API Reference/Air ticket booking APIs/
 
 import { ProviderError } from '../../booking/errors.ts';
@@ -15,10 +16,13 @@ import type {
   BookingProvider,
   BookingStatus,
   CancelResult,
+  FareRules,
+  FareRuleText,
   Itinerary,
   Offer,
   PassengerCounts,
   PassengerType,
+  PenaltyRule,
   Price,
   PricedOffer,
   SearchRequest,
@@ -81,7 +85,36 @@ export interface PkSolution {
   brandFare?: string | null;
   multiTags?: TagMap | null;
   bookingWithoutCard?: number;
+  miniRuleMap?: PkMiniRuleMap | null;
+  otherFareRules?: Partial<Record<PassengerType, Array<{ segmentIndexList?: number[]; detail?: string[] }>>> | null;
 }
+
+/** One time window of a mini rule, e.g. from 365 days to 7 days before departure. */
+interface PkMiniRuleCondition {
+  timeFrom?: number;
+  timeFromUnit?: string;
+  timeTo?: number;
+  timeToUnit?: string;
+  isPermitted?: number;
+  feeType?: string;
+  feeValue?: number;
+  currency?: string;
+}
+
+interface PkMiniRule {
+  /** 0 refund, 1 no-show refund, 2 change, 3 no-show change */
+  penaltyType: number;
+  /** 0 nothing used yet, 1 outbound used, 2 any time */
+  when?: number;
+  /** 0 not allowed, 1 allowed, 2 depends on the airline. The examples spell it "isPermited". */
+  isPermitted?: number;
+  isPermited?: number;
+  remark?: string;
+  conditions?: PkMiniRuleCondition[];
+}
+
+/** Penalty rules from PrecisePricing, per passenger type and group of segments. */
+type PkMiniRuleMap = Partial<Record<PassengerType, Array<{ segmentIndex?: number[]; miniRules?: PkMiniRule[] }>>>;
 
 interface PkFlightData {
   solution?: PkSolution;
@@ -270,6 +303,102 @@ function tagsForBooking(tags: TagMap | null | undefined): Record<string, Array<{
   return Object.fromEntries(Object.entries(tags).map(([type, list]) => [type, list.map((t) => ({ tagCode: t.tagCode }))]));
 }
 
+const SITUATIONS: Record<number, string> = {
+  0: 'Before any flight is used',
+  1: 'After the outbound flight is used',
+  2: 'Any time',
+};
+const TIME_UNITS: Record<string, string> = { M: 'minute', H: 'hour', D: 'day' };
+
+/** -7, "D" -> "7 days before departure"; 0 -> "departure" */
+function timePoint(value: number | undefined, unit: string | undefined): string {
+  if (!value) return 'departure';
+  const n = Math.abs(value);
+  const word = TIME_UNITS[unit ?? ''] ?? unit ?? '';
+  return `${n} ${word}${n === 1 ? '' : 's'} ${value < 0 ? 'before' : 'after'} departure`;
+}
+
+function permitted(value: number | undefined): boolean | undefined {
+  if (value === 0) return false;
+  if (value === 1) return true;
+  return undefined; // 2 = depends on the airline
+}
+
+/** Merges rules that are equal once `field` is left out, combining their `field` lists. */
+function mergeOn<K extends 'segments' | 'passengerTypes'>(rules: PenaltyRule[], field: K): PenaltyRule[] {
+  const merged = new Map<string, PenaltyRule>();
+  for (const rule of rules) {
+    const { [field]: _values, ...rest } = rule;
+    const key = JSON.stringify(rest);
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, { ...rule });
+      continue;
+    }
+    const values = [...new Set([...(existing[field] ?? []), ...(rule[field] ?? [])])] as PenaltyRule[K];
+    existing[field] = field === 'segments' ? ((values as number[]).sort((a, b) => a - b) as PenaltyRule[K]) : values;
+  }
+  return [...merged.values()];
+}
+
+/**
+ * PrecisePricing miniRuleMap -> structured penalties, one per time window. Rules that
+ * repeat for several segments or passenger types are merged into one.
+ */
+export function pkfarePenalties(map: PkMiniRuleMap | null | undefined, currency: string): PenaltyRule[] {
+  const penalties: PenaltyRule[] = [];
+  for (const [passengerType, groups] of Object.entries(map ?? {}) as Array<[PassengerType, NonNullable<PkMiniRuleMap['ADT']>]>) {
+    for (const group of groups ?? []) {
+      for (const rule of group.miniRules ?? []) {
+        const situation = SITUATIONS[rule.when ?? 2] ?? SITUATIONS[2];
+        const windows = rule.conditions?.length ? rule.conditions : [undefined];
+        for (const window of windows) {
+          const allowedCode = window?.isPermitted ?? rule.isPermitted ?? rule.isPermited;
+          const penalty: PenaltyRule = {
+            type: rule.penaltyType <= 1 ? 'REFUND' : 'CHANGE',
+            noShow: rule.penaltyType === 1 || rule.penaltyType === 3,
+            allowed: permitted(allowedCode),
+            when: window
+              ? `${situation}, from ${timePoint(window.timeFrom, window.timeFromUnit)} to ${timePoint(window.timeTo, window.timeToUnit)}`
+              : situation,
+            passengerTypes: [passengerType],
+            segments: group.segmentIndex,
+          };
+          if (window?.feeValue !== undefined && window.feeType === 'fixed') {
+            penalty.fee = { amount: window.feeValue, currency: window.currency || currency };
+          }
+          if (window?.feeValue !== undefined && window.feeType === 'percent') penalty.feePercent = window.feeValue;
+          const note = [allowedCode === 2 ? 'Depends on the airline' : '', rule.remark ?? ''].filter(Boolean).join('. ');
+          if (note) penalty.note = note;
+          penalties.push(penalty);
+        }
+      }
+    }
+  }
+  // Segments first, then passenger types: only rules that really are the same get merged.
+  return mergeOn(mergeOn(penalties, 'segments'), 'passengerTypes');
+}
+
+/** Penalty V4 text blocks start with the fare component's route, e.g. "HKG-MNL :". */
+function penaltyTexts(data: { penalties?: string[]; remark?: string }): FareRuleText[] {
+  const texts = (data.penalties ?? []).map((text, i) => {
+    const [first, ...rest] = text.split('\n');
+    const route = first.trim().match(/^([A-Z]{3}-[A-Z]{3})\s*:?$/)?.[1];
+    return route ? { title: `Fare rules ${route}`, text: rest.join('\n') } : { title: `Fare rules ${i + 1}`, text };
+  });
+  if (data.remark) texts.push({ title: 'Remark', text: data.remark });
+  return texts;
+}
+
+function otherRuleTexts(rules: PkSolution['otherFareRules']): FareRuleText[] {
+  return Object.entries(rules ?? {}).flatMap(([passengerType, groups]) =>
+    (groups ?? []).map((g) => ({
+      title: `Other rules (${passengerType}${g.segmentIndexList?.length ? `, segments ${g.segmentIndexList.join(', ')}` : ''})`,
+      text: (g.detail ?? []).join('\n'),
+    })),
+  );
+}
+
 function orderToBooking(order: PkOrder, raw: unknown): Booking {
   const passengers = (order.passengers ?? []).map((p) => ({
     type: p.psgType,
@@ -370,6 +499,24 @@ export class PkfareProvider implements BookingProvider {
       priced: true,
       // bookingWithoutCard: 0 = travel document needed to book, 1 = not needed
       documentRequired: data.solution.bookingWithoutCard !== 1,
+    };
+  }
+
+  async getFareRules(offer: PricedOffer): Promise<FareRules> {
+    // Structured rules come with PrecisePricing; Penalty V4 adds the rule text.
+    // PKFare asks for Penalty within 30 minutes of PrecisePricing.
+    const raw = offer.raw as PkOfferRaw;
+    const { solution } = raw;
+    const penalty: Record<string, unknown> = { solutionId: solution.solutionId, journeys: journeysForRequest(raw) };
+    if (solution.brandFare) penalty.brandFare = solution.brandFare;
+    if (hasTags(solution.multiTags)) penalty.multiTags = tagsForBooking(solution.multiTags);
+
+    const data = await this.#client.post<{ penalties?: string[]; remark?: string }>('/json/penaltyV4', { penalty });
+    return {
+      provider: this.name,
+      penalties: pkfarePenalties(solution.miniRuleMap, solution.currency),
+      texts: [...penaltyTexts(data ?? {}), ...otherRuleTexts(solution.otherFareRules)],
+      raw: { penalty: data, miniRuleMap: solution.miniRuleMap ?? null, otherFareRules: solution.otherFareRules ?? null },
     };
   }
 

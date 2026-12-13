@@ -108,3 +108,9 @@ details { margin-top: 4px; }
 summary { cursor: pointer; font-size: 0.85rem; color: var(--accent); }
 pre { margin: 6px 0 0; padding: 8px; background: #f3f4f6; border-radius: 6px; overflow: auto; max-height: 420px; font-size: 0.78rem; }
 #booking table { margin-bottom: 10px; }
+.rules { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 10px; overflow-x: auto; }
+.rules h3 { margin-top: 0; }
+.rules table { margin-bottom: 8px; }
+td.allowed.yes { color: var(--ok); font-weight: 600; }
+td.allowed.no { color: var(--bad); font-weight: 600; }
+td.allowed.depends { color: var(--warn); font-weight: 600; }

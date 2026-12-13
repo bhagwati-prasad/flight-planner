@@ -4,7 +4,7 @@ A small Express app for testing the **PKFare** and **Amadeus** flight booking AP
 one shared booking interface. It has a web page that walks through the whole flow, and it
 shows every request sent to the provider and every response.
 
-Flow: **search → price → book → issue ticket → view booking → cancel**
+Flow: **search → price → (fare rules) → book → issue ticket → view booking → cancel**
 
 The plan (epics and stories) is in [PLAN.md](PLAN.md). The provider API docs are in `docs/`.
 
@@ -63,6 +63,9 @@ interface BookingProvider {
   issueTicket(bookingId: string): Promise<Booking>;
   getBooking(bookingId: string): Promise<Booking>;
   cancel(bookingId: string): Promise<CancelResult>;
+
+  // optional: the API answers 501 for a provider without it
+  getFareRules?(offer: PricedOffer): Promise<FareRules>;
 }
 ```
 
@@ -74,6 +77,7 @@ interface BookingProvider {
 | issueTicket | OrderPricing V6, then Ticketing, then OrderDetail V14 | Flight Order Issue |
 | getBooking | OrderDetail V14 | Flight Order Management (GET) |
 | cancel | CancelOrder | Flight Order Management (DELETE) |
+| getFareRules | `miniRuleMap` from PrecisePricing, plus Penalty V4 text | Flight Offers Price with `include=detailed-fare-rules` |
 
 Every offer and booking keeps the provider's original payload in `raw`, so the next step sends
 exactly what the provider expects. Infants are paired with adults in order: the first infant
@@ -90,6 +94,7 @@ the provider requests made for that call, with secrets masked.
 | `GET /api/providers` | |
 | `POST /api/:provider/search` | `{ legs: [{ origin, destination, date }], passengers: { adults, children, infants }, cabin?, nonStop?, maxResults? }` |
 | `POST /api/:provider/price` | `{ offerId }` |
+| `POST /api/:provider/fare-rules` | `{ offerId }`, where `offerId` comes from `/price`. Returns `{ penalties, texts }`. |
 | `POST /api/:provider/bookings` | `{ offerId, passengers: [...], contact: {...} }`, where `offerId` comes from `/price` |
 | `GET /api/:provider/bookings/:id` | |
 | `POST /api/:provider/bookings/:id/ticket` | |

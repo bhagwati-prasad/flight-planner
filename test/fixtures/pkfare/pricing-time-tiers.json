@@ -1,0 +1,579 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "solution": {
+      "solutionKey": "287cfb17670b49d36d4f3abf3c0671a9",
+      "solutionId": "FCW2rheDevh+z0rRVO5pKYtbAY3MTdCJhTpB0MAethRlxh2om4yt2LxtJi/yM+VqN6ZMg/Sv6dPyiIeEYCTY2dXLsAxxBYI6gfRAjl1LLlz9poZSE8dYqyHEzrSIo0eveeR28d12peuK9sfLfIdUv9XEEvututHhwBYdjWA4v6RmECY6RGBqqWZ80J0lM9ztuyIjaYeyw0J7OSPVDMWBcYmQidiXr9PvsJL90KfiR/jEvfIciZXD6hWHCO9X+ms5oTPDlekMwYb40+A5GjytsEAOeTRZFnaH0BmT0R5n76+kWSEc/KjvcLwupV7eHEL/VHV+JQIUEtlfWawDQwmhsM8LcoccoBqcewJ+ZHgsRYcc1whJJ5aeP1+wpJuIVJAk5yJj54G+84IWkO3n2Hvz1Q==",
+      "fareType": "PRIVATE",
+      "currency": "USD",
+      "adtFare": 412.98,
+      "adtTax": 21.84,
+      "chdFare": 412.98,
+      "chdTax": 21.84,
+      "tktFee": 0,
+      "platformServiceFee": 0,
+      "journeys": {
+        "journey_0": [
+          "7be5ed396d06bb379323586d3ce1c622"
+        ],
+        "journey_1": [
+          "26d000a8948c900ed991a3cf9013ea2e"
+        ]
+      },
+      "platingCarrier": "W6",
+      "merchantFee": 0,
+      "adults": 1,
+      "children": 1,
+      "infants": 0,
+      "baggages": {
+        "1": {
+          "carryOn": "0PC",
+          "baggage": "0PC"
+        },
+        "2": {
+          "carryOn": "0PC",
+          "baggage": "0PC"
+        }
+      },
+      "baggageMap": {
+        "ADT": [
+          {
+            "segmentIndexList": [
+              1
+            ],
+            "baggageAmount": "0PC",
+            "carryOnAmount": "0PC"
+          },
+          {
+            "segmentIndexList": [
+              2
+            ],
+            "baggageAmount": "0PC",
+            "carryOnAmount": "0PC"
+          }
+        ],
+        "CHD": [
+          {
+            "segmentIndexList": [
+              1
+            ],
+            "baggageAmount": "0PC",
+            "carryOnAmount": "0PC"
+          },
+          {
+            "segmentIndexList": [
+              2
+            ],
+            "baggageAmount": "0PC",
+            "carryOnAmount": "0PC"
+          }
+        ]
+      },
+      "miniRuleMap": {
+        "ADT": [
+          {
+            "segmentIndex": [
+              1
+            ],
+            "miniRules": [
+              {
+                "penaltyType": 0,
+                "isPermitted": 1,
+                "when": 0,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 140,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 2,
+                "isPermitted": 1,
+                "when": 0,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 140,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 0,
+                "isPermitted": 1,
+                "when": 1,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 70,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 2,
+                "isPermitted": 1,
+                "when": 1,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 70,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "segmentIndex": [
+              2
+            ],
+            "miniRules": [
+              {
+                "penaltyType": 0,
+                "isPermitted": 1,
+                "when": 0,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 140,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 2,
+                "isPermitted": 1,
+                "when": 0,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 140,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 0,
+                "isPermitted": 1,
+                "when": 1,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 70,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 2,
+                "isPermitted": 1,
+                "when": 1,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 70,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "CHD": [
+          {
+            "segmentIndex": [
+              1
+            ],
+            "miniRules": [
+              {
+                "penaltyType": 0,
+                "isPermitted": 1,
+                "when": 0,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 140,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 2,
+                "isPermitted": 1,
+                "when": 0,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 140,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 0,
+                "isPermitted": 1,
+                "when": 1,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 70,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 2,
+                "isPermitted": 1,
+                "when": 1,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 70,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "segmentIndex": [
+              2
+            ],
+            "miniRules": [
+              {
+                "penaltyType": 0,
+                "isPermitted": 1,
+                "when": 0,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 140,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 2,
+                "isPermitted": 1,
+                "when": 0,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 140,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 0,
+                "isPermitted": 1,
+                "when": 1,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 70,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              },
+              {
+                "penaltyType": 2,
+                "isPermitted": 1,
+                "when": 1,
+                "remark": "",
+                "conditions": [
+                  {
+                    "timeFrom": -365,
+                    "timeFromUnit": "D",
+                    "timeTo": -7,
+                    "timeToUnit": "D",
+                    "isPermitted": 1,
+                    "feeType": "fixed",
+                    "feeValue": 70,
+                    "currency": "USD"
+                  },
+                  {
+                    "timeFrom": -7,
+                    "timeFromUnit": "D",
+                    "timeTo": 0,
+                    "timeToUnit": "H",
+                    "isPermitted": 0
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "bookingWithoutCard": 1,
+      "tag": "Basic"
+    },
+    "flights": [
+      {
+        "flightId": "26d000a8948c900ed991a3cf9013ea2e",
+        "journeyTime": 130,
+        "transferCount": 0,
+        "segmentIds": [
+          "e0f8bbe1495aefd7bab2b914c9a636a0"
+        ]
+      },
+      {
+        "flightId": "7be5ed396d06bb379323586d3ce1c622",
+        "journeyTime": 145,
+        "transferCount": 0,
+        "segmentIds": [
+          "761beac9a5dc079f909dbb7672b261ec"
+        ]
+      }
+    ],
+    "segments": [
+      {
+        "segmentId": "e0f8bbe1495aefd7bab2b914c9a636a0",
+        "airline": "W6",
+        "flightNum": "2368",
+        "equipment": "32S",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "C",
+        "availabilityCount": 5,
+        "departure": "ORY",
+        "arrival": "BUD",
+        "departureTerminal": "2",
+        "arrivalTerminal": "2B",
+        "departureDate": 1782522600000,
+        "arrivalDate": 1782530400000,
+        "flightTime": 130,
+        "codeShare": "N",
+        "fareBasis": "YRT",
+        "strDepartureDate": "2026-06-27",
+        "strDepartureTime": "09:10",
+        "strArrivalDate": "2026-06-27",
+        "strArrivalTime": "11:20"
+      },
+      {
+        "segmentId": "761beac9a5dc079f909dbb7672b261ec",
+        "airline": "W6",
+        "flightNum": "2367",
+        "equipment": "32S",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "K",
+        "availabilityCount": 5,
+        "departure": "BUD",
+        "arrival": "ORY",
+        "departureTerminal": "2B",
+        "arrivalTerminal": "0",
+        "departureDate": 1781734200000,
+        "arrivalDate": 1781742900000,
+        "flightTime": 145,
+        "codeShare": "N",
+        "fareBasis": "YRT",
+        "strDepartureDate": "2026-06-18",
+        "strDepartureTime": "06:10",
+        "strArrivalDate": "2026-06-18",
+        "strArrivalTime": "08:35"
+      }
+    ],
+    "ancillaryAvailability": {
+      "paidBag": true,
+      "paidSeat": false
+    }
+  }
+}

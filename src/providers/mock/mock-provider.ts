@@ -9,8 +9,10 @@ import type {
   Booking,
   BookingProvider,
   CancelResult,
+  FareRules,
   Itinerary,
   Offer,
+  PenaltyRule,
   PricedOffer,
   SearchRequest,
 } from '../../booking/types.ts';
@@ -130,6 +132,40 @@ export class MockProvider implements BookingProvider {
     };
     record('price', { offer: raw }, { total, currency: priced.price.currency, documentRequired: priced.documentRequired });
     return priced;
+  }
+
+  async getFareRules(offer: PricedOffer): Promise<FareRules> {
+    const { offerNumber } = offer.raw as MockRaw;
+    const currency = offer.price.currency;
+    const before = 'Before departure';
+    // Offer 1 is semi-flexible, offer 2 is a saver fare, offer 3 is fully flexible.
+    const penalties: PenaltyRule[] = {
+      1: [
+        { type: 'REFUND', noShow: false, allowed: true, fee: { amount: 100, currency }, when: before },
+        { type: 'CHANGE', noShow: false, allowed: true, fee: { amount: 50, currency }, when: before },
+        { type: 'REFUND', noShow: true, allowed: false },
+      ],
+      2: [
+        { type: 'REFUND', noShow: false, allowed: false, when: before },
+        { type: 'CHANGE', noShow: false, allowed: true, fee: { amount: 75, currency }, when: 'From booking to 7 days before departure' },
+        { type: 'CHANGE', noShow: false, allowed: false, when: 'From 7 days before departure to departure' },
+      ],
+      3: [
+        { type: 'REFUND', noShow: false, allowed: true, fee: { amount: 0, currency }, when: before },
+        { type: 'CHANGE', noShow: false, allowed: true, fee: { amount: 0, currency }, when: before },
+      ],
+    }[offerNumber as 1 | 2 | 3] as PenaltyRule[];
+    const text = penalties
+      .map((p) => `${p.noShow ? 'NO-SHOW ' : ''}${p.type}: ${p.allowed ? `PERMITTED, CHARGE ${currency} ${p.fee?.amount ?? 0}` : 'NOT PERMITTED'}${p.when ? ` (${p.when.toUpperCase()})` : ''}`)
+      .join('\n');
+    const rules: FareRules = {
+      provider: this.name,
+      penalties,
+      texts: [{ title: `${CARRIERS[offerNumber - 1]} fare rules: penalties`, text: `PE.PENALTIES\n${text}` }],
+      raw: { offerNumber },
+    };
+    record('fare-rules', { offer: offer.raw }, { penalties: penalties.length });
+    return rules;
   }
 
   async book({ offer, passengers, contact }: BookRequest): Promise<Booking> {

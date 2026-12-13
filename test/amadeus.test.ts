@@ -257,3 +257,74 @@ describe('Amadeus booking flow', () => {
     assert.equal(isoMinutes(undefined), undefined);
   });
 });
+
+describe('Amadeus fare rules', () => {
+  /** A priced offer holding `raw`; the other fields do not matter here. */
+  const pricedOffer = (raw: AmFlightOffer): PricedOffer => ({
+    id: 'x',
+    provider: 'amadeus',
+    itineraries: [],
+    price: { total: 1, currency: 'USD' },
+    passengers: { adults: 1, children: 1, infants: 0 },
+    raw,
+    priced: true,
+    documentRequired: false,
+  });
+
+  /** The pricing example from the spec, with fare rules added in the documented shape. */
+  function pricingWithRules() {
+    const res = fixture('amadeus/pricing.json');
+    const offer = res.data.flightOffers[0];
+    offer.fareRules = {
+      currency: 'EUR',
+      rules: [
+        { category: 'EXCHANGE', maxPenaltyAmount: '50.00' },
+        { category: 'REFUND', notApplicable: true },
+        { category: 'REVALIDATION', notApplicable: true },
+      ],
+    };
+    const secondSegment = offer.itineraries[0].segments[1] ?? offer.itineraries[1].segments[0];
+    res.included = {
+      'detailed-fare-rules': {
+        '1': {
+          fareBasis: 'YLOWFR',
+          name: 'LIGHT',
+          segmentId: secondSegment.id,
+          fareNotes: {
+            descriptions: [
+              { descriptionType: 'PENALTIES', text: 'PE.PENALTIES\nCHANGES ANY TIME CHARGE EUR 50.00' },
+              { descriptionType: 'MINIMUM_STAY', text: 'NO MINIMUM STAY REQUIREMENTS APPLY.' },
+            ],
+          },
+        },
+      },
+    };
+    return res;
+  }
+
+  it('prices again with include=detailed-fare-rules and maps rules and text', async () => {
+    const pricing = pricingWithRules();
+    const { provider, requests } = providerWith([['/v1/shopping/flight-offers/pricing', () => ({ body: pricing })]]);
+    const raw = fixture('amadeus/pricing.json').data.flightOffers[0];
+    const rules = await provider.getFareRules(pricedOffer(raw));
+
+    assert.equal(requests[1].url, 'https://test.travel.api.amadeus.com/v1/shopping/flight-offers/pricing?include=detailed-fare-rules');
+    assert.deepEqual(requests[1].body, { data: { type: 'flight-offers-pricing', flightOffers: [raw] } });
+
+    assert.deepEqual(rules.penalties, [
+      { type: 'CHANGE', noShow: false, allowed: true, fee: { amount: 50, currency: 'EUR' }, maxFee: true },
+      { type: 'REFUND', noShow: false, allowed: false },
+      { type: 'CHANGE', noShow: false, allowed: false, note: 'Amadeus category REVALIDATION' },
+    ]);
+    assert.deepEqual(rules.texts, [
+      { title: 'YLOWFR · LIGHT · segment 2 · PENALTIES', text: 'PE.PENALTIES\nCHANGES ANY TIME CHARGE EUR 50.00' },
+      { title: 'YLOWFR · LIGHT · segment 2 · MINIMUM_STAY', text: 'NO MINIMUM STAY REQUIREMENTS APPLY.' },
+    ]);
+  });
+
+  it('returns empty rules when Amadeus sends none', async () => {
+    const { provider } = providerWith([['/v1/shopping/flight-offers/pricing', () => ({ body: fixture('amadeus/pricing.json') })]]);
+    const rules = await provider.getFareRules(pricedOffer(fixture('amadeus/pricing.json').data.flightOffers[0]));
+    assert.deepEqual([rules.penalties, rules.texts], [[], []]);
+  });
+});
