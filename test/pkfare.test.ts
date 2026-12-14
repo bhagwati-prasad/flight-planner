@@ -370,6 +370,21 @@ describe('PKFare booking flow', () => {
     assert.equal(booking.ticketingDeadline, '2026-08-10 12:38:00');
   });
 
+  it('getBooking copes with missing or oddly typed fields in a live order', async () => {
+    const order = fixture('pkfare/order-detail.json');
+    const o = order.data.originOrder;
+    o.passengers[0].ticketNum = 6476781; // a number, not text
+    o.journeys[0].segments = null;
+    o.journeys[1].segments[0].departureTime = null;
+    o.solutions = null;
+    const { provider } = providerWith([['orderDetail/V14', () => ({ body: order })]]);
+    const booking = await provider.getBooking('917863582953977101');
+    assert.deepEqual(booking.passengers[0].ticketNumbers, ['6476781']);
+    assert.deepEqual(booking.itineraries[0].segments, []);
+    assert.equal(booking.itineraries[1].segments[0].departure, '2027-07-10');
+    assert.equal(booking.price, undefined);
+  });
+
   it('getBooking also reads the older flat shape, with infants and ticket numbers', async () => {
     const { provider } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-infant.json') })]]);
     const booking = await provider.getBooking('916711515478196501');
