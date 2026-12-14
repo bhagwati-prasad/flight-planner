@@ -116,7 +116,7 @@ Acceptance criteria:
 | FP-16 | Ticket: OrderPricing V6, then Ticketing, then OrderDetail to return the new state. | 3 | Done |
 | FP-17 | Get booking: OrderDetail V14, with order status mapped to normalized status. | 2 | Done |
 | FP-18 | Cancel: CancelOrder. | 1 | Done |
-| FP-19 | Run the full flow in the PKFare sandbox (recommended test airlines: AK, UO, TG) and fix any mapping problems. First run: search worked, pricing failed with P006 because the request sent `Authentication`; fixed (see below). | 3 | In progress (you are testing) |
+| FP-19 | Run the full flow in the PKFare sandbox (recommended test airlines: AK, UO, TG) and fix any mapping problems. First run: search worked, pricing failed with P006 because the request sent `Authentication`; fixed (see below), and pricing now works live. Still to try live: fare rules, bags and seats, booking, ticketing, order details, cancel, void and refund. | 3 | In progress (you are testing) |
 
 Acceptance criteria:
 - Any response with `errorCode` other than `"0"` becomes a provider error with that code and message.
