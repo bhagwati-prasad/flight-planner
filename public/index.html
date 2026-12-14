@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flight Planner: API test bench</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Flight Planner</h1>
+    <label class="provider-pick">Provider
+      <select id="provider"></select>
+    </label>
+    <span id="provider-note" class="muted"></span>
+  </header>
+
+  <div id="error" class="error" hidden></div>
+
+  <main>
+    <div class="flow">
+      <section>
+        <h2>1. Search</h2>
+        <form id="search-form" class="grid">
+          <label>Trip
+            <select name="trip">
+              <option value="oneway">One-way</option>
+              <option value="return">Return</option>
+            </select>
+          </label>
+          <label>From <input name="origin" value="SIN" maxlength="3" required></label>
+          <label>To <input name="destination" value="BKK" maxlength="3" required></label>
+          <label>Depart <input name="date" type="date" required></label>
+          <label class="return-only">Return <input name="returnDate" type="date"></label>
+          <label>Adults <input name="adults" type="number" min="1" max="9" value="1"></label>
+          <label>Children <input name="children" type="number" min="0" max="8" value="0"></label>
+          <label>Infants <input name="infants" type="number" min="0" max="9" value="0"></label>
+          <label>Cabin
+            <select name="cabin">
+              <option value="">Any</option>
+              <option value="ECONOMY">Economy</option>
+              <option value="PREMIUM_ECONOMY">Premium economy</option>
+              <option value="BUSINESS">Business</option>
+              <option value="FIRST">First</option>
+            </select>
+          </label>
+          <label>Max results <input name="maxResults" type="number" min="1" max="250" value="20"></label>
+          <label class="check"><input name="nonStop" type="checkbox"> Non-stop only</label>
+          <div class="actions"><button type="submit">Search</button></div>
+        </form>
+        <div id="offers"></div>
+      </section>
+
+      <section id="priced-section" hidden>
+        <h2>2. Priced offer and passengers</h2>
+        <div id="priced"></div>
+        <div id="fare-rules"></div>
+        <form id="book-form">
+          <div id="passenger-fields"></div>
+          <fieldset>
+            <legend>Contact</legend>
+            <div class="grid">
+              <label>First name <input name="contactFirstName" required></label>
+              <label>Last name <input name="contactLastName" required></label>
+              <label>Email <input name="email" type="email" required></label>
+              <label>Phone country code <input name="phoneCountryCode" placeholder="65" required></label>
+              <label>Phone <input name="phone" required></label>
+            </div>
+          </fieldset>
+          <div class="actions">
+            <button type="button" id="fill-test-data" class="secondary">Fill test data</button>
+            <button type="button" id="reprice" class="secondary">Price again</button>
+            <button type="button" id="show-fare-rules" class="secondary">Fare rules</button>
+            <button type="button" id="load-extras" class="secondary">Bags and seats</button>
+            <button type="submit">Book</button>
+          </div>
+          <div id="extras-summary" class="muted"></div>
+        </form>
+      </section>
+
+      <section>
+        <h2>3. Booking</h2>
+        <form id="lookup-form" class="inline">
+          <input name="bookingId" placeholder="Booking id (PKFare order number, Amadeus order id)">
+          <button type="submit" class="secondary">Open booking</button>
+        </form>
+        <div id="booking"></div>
+      </section>
+    </div>
+
+    <aside>
+      <h2>Provider calls</h2>
+      <p class="muted">Every request this app sent to the provider for your last action. Secrets are masked.</p>
+      <div id="calls"><p class="muted">Nothing yet.</p></div>
+    </aside>
+  </main>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

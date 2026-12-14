@@ -1,0 +1,184 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "pricingResult": {
+      "solution": {
+        "fareType": "PRIVATE",
+        "currency": "CNY",
+        "adtFare": 2862,
+        "adtTax": 1211,
+        "chdFare": 0,
+        "chdTax": 0,
+        "qCharge": 0,
+        "tktFee": 0,
+        "platformServiceFee": 0,
+        "journeys": {
+          "journey_0": [
+            "f5deaeeae1538fb6c45901d524ee2f98"
+          ]
+        },
+        "merchantFee": 0,
+        "adults": 1,
+        "children": 0,
+        "infants": 0
+      },
+      "flights": [
+        {
+          "flightId": "f5deaeeae1538fb6c45901d524ee2f98",
+          "journeyTime": 360,
+          "transferCount": 1,
+          "lastTktTime": "2023-11-09 13:47:00",
+          "segmengtIds": [
+            "def32e56f53ad461c6437c0d237ae6db",
+            "4abffb5c6b36b9a366075d4726460a66"
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "segmentId": "def32e56f53ad461c6437c0d237ae6db",
+          "airline": "VJ",
+          "flightNum": "896",
+          "cabinClass": "ECONOMY",
+          "bookingCode": "I",
+          "availabilityCount": 3,
+          "departure": "DEL",
+          "arrival": "SGN",
+          "departureDate": 1701273900000,
+          "arrivalDate": 1701296400000,
+          "flightTime": 285,
+          "codeShare": "N",
+          "strDepartureDate": "2023-11-30",
+          "strDepartureTime": "00:05",
+          "strArrivalDate": "2023-11-30",
+          "strArrivalTime": "06:20"
+        },
+        {
+          "segmentId": "4abffb5c6b36b9a366075d4726460a66",
+          "airline": "VJ",
+          "flightNum": "632",
+          "cabinClass": "ECONOMY",
+          "bookingCode": "I",
+          "availabilityCount": 3,
+          "departure": "SGN",
+          "arrival": "DAD",
+          "departureDate": 1701336000000,
+          "arrivalDate": 1701340500000,
+          "flightTime": 75,
+          "codeShare": "N",
+          "strDepartureDate": "2023-11-30",
+          "strDepartureTime": "17:20",
+          "strArrivalDate": "2023-11-30",
+          "strArrivalTime": "18:35"
+        }
+      ],
+      "ancillary": [
+        {
+          "lastName": "LIN",
+          "firstName": "LIHONG",
+          "psgType": "ADT",
+          "ancillaries": {
+            "baggage": [
+              {
+                "ancillaryType": 1,
+                "payBaggageType": 1,
+                "baggagePiece": 2,
+                "baggageWeight": "36KG",
+                "baggageCurrency": "CNY",
+                "baggagePrice": 95,
+                "journeys": [
+                  {
+                    "airline": "VJ",
+                    "flightNum": "896",
+                    "departure": "DEL",
+                    "departureDate": "2023-11-30",
+                    "departureTime": "00:05",
+                    "arrival": "SGN",
+                    "arrivalDate": "2023-11-30",
+                    "arrivalTime": "06:20",
+                    "bookingCode": "I"
+                  },
+                  {
+                    "airline": "VJ",
+                    "flightNum": "632",
+                    "departure": "SGN",
+                    "departureDate": "2023-11-30",
+                    "departureTime": "17:20",
+                    "arrival": "DAD",
+                    "arrivalDate": "2023-11-30",
+                    "arrivalTime": "18:35",
+                    "bookingCode": "I"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "lastName": "LIN",
+          "firstName": "LIHONG",
+          "psgType": "ADT",
+          "ancillaries": {
+            "seat": [
+              {
+                "ancillaryType": 2,
+                "seatName": "46A",
+                "column": "A",
+                "row": "46",
+                "seatCurrency": "CNY",
+                "seatPrice": "40.00",
+                "characteristics": [
+                  "middle"
+                ],
+                "segment": [
+                  {
+                    "airline": "VJ",
+                    "departure": "DEL",
+                    "departureDate": "2023-11-30",
+                    "departureTime": "00:05",
+                    "arrival": "SGN",
+                    "arrivalDate": "2023-11-30",
+                    "arrivalTime": "06:20",
+                    "flightNum": "896",
+                    "bookingCode": "I"
+                  }
+                ],
+                "buyerOrder": "23146"
+              },
+              {
+                "ancillaryType": 2,
+                "seatName": "15A",
+                "column": "A",
+                "row": "15",
+                "seatCurrency": "CNY",
+                "seatPrice": "40.00",
+                "characteristics": [
+                  "middle"
+                ],
+                "segment": [
+                  {
+                    "airline": "VJ",
+                    "departure": "SGN",
+                    "departureDate": "2023-11-30",
+                    "departureTime": "17:20",
+                    "arrival": "DAD",
+                    "arrivalDate": "2023-11-30",
+                    "arrivalTime": "18:35",
+                    "flightNum": "632",
+                    "bookingCode": "I"
+                  }
+                ],
+                "buyerOrder": "23147"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "orderResult": {
+      "orderNum": "9169953203701",
+      "pnr": "A8GS1Q"
+    }
+  }
+}

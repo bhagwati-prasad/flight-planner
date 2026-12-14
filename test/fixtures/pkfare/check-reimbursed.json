@@ -1,0 +1,31 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "reimbursedOrderNum": "916787120452531002",
+    "reimbursedOrderStatus": "Reimbursed",
+    "payGate": "Voucher",
+    "currency": "USD",
+    "voucherList": [
+      {
+        "lastName": "YANGABC",
+        "firstName": "TIFFANY",
+        "birthday": "1990-08-23",
+        "sex": "F",
+        "psgType": "ADT",
+        "voucherNumber": "1234567890123",
+        "voucherCurrency": "THB",
+        "voucherAmount": 222.22,
+        "voucherValidFrom": "2023-03-20",
+        "voucherValidEnd": "2023-03-22",
+        "useFor": [
+          1
+        ],
+        "usageLimitation": 0
+      }
+    ],
+    "voucherFileId": [
+      "cc20fde65a836ad3e1555729c11745eb"
+    ]
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "data": {
+    "lastConfirmTime": "2024-04-27 11:24:10",
+    "merchantFee": 0,
+    "needUploadFileId": 0,
+    "orderNum": "917138447433426701",
+    "passengerPriceList": [
+      {
+        "birthday": "1981-06-19",
+        "cardType": "",
+        "firstName": "KIM",
+        "lastName": "JUNGWOOK",
+        "segmentList": [
+          {
+            "airPnr": "LZPIZS",
+            "arrival": "TAG",
+            "bookingCode": "H",
+            "cabinClass": "ECONOMY",
+            "departure": "PUS",
+            "flightNum": "7C2151",
+            "pnr": "LZPIZS",
+            "segmentNo": 1,
+            "ticketNum": "8065401551090"
+          }
+        ],
+        "sex": "M",
+        "solutions": [
+          {
+            "currency": "USD",
+            "formOfPayment": "Depends on payment method",
+            "nonRefundableAmount": 0,
+            "paidAmount": 86.24,
+            "refundAmount": 9.02,
+            "refundServiceFee": 8,
+            "usedAmount": 69.22
+          }
+        ]
+      },
+      {
+        "birthday": "2020-06-26",
+        "cardType": "",
+        "firstName": "KIM",
+        "lastName": "JINSEO",
+        "segmentList": [
+          {
+            "airPnr": "LZPIZS",
+            "arrival": "TAG",
+            "bookingCode": "H",
+            "cabinClass": "ECONOMY",
+            "departure": "PUS",
+            "flightNum": "7C2151",
+            "pnr": "LZPIZS",
+            "segmentNo": 1,
+            "ticketNum": "8065401551092"
+          }
+        ],
+        "sex": "M",
+        "solutions": [
+          {
+            "currency": "USD",
+            "formOfPayment": "Depends on payment method",
+            "nonRefundableAmount": 0,
+            "paidAmount": 86.24,
+            "refundAmount": 9.02,
+            "refundServiceFee": 8,
+            "usedAmount": 69.22
+          }
+        ]
+      },
+      {
+        "birthday": "2016-06-27",
+        "cardType": "",
+        "firstName": "KIM",
+        "lastName": "RIAN",
+        "segmentList": [
+          {
+            "airPnr": "LZPIZS",
+            "arrival": "TAG",
+            "bookingCode": "H",
+            "cabinClass": "ECONOMY",
+            "departure": "PUS",
+            "flightNum": "7C2151",
+            "pnr": "LZPIZS",
+            "segmentNo": 1,
+            "ticketNum": "8065401546696"
+          }
+        ],
+        "sex": "F",
+        "solutions": [
+          {
+            "currency": "USD",
+            "formOfPayment": "Depends on payment method",
+            "nonRefundableAmount": 0,
+            "paidAmount": 86.24,
+            "refundAmount": 9.02,
+            "refundServiceFee": 8,
+            "usedAmount": 69.22
+          }
+        ]
+      },
+      {
+        "birthday": "1982-11-30",
+        "cardType": "",
+        "firstName": "LEE",
+        "lastName": "SUKKYOUNG",
+        "segmentList": [
+          {
+            "airPnr": "LZPIZS",
+            "arrival": "TAG",
+            "bookingCode": "H",
+            "cabinClass": "ECONOMY",
+            "departure": "PUS",
+            "flightNum": "7C2151",
+            "pnr": "LZPIZS",
+            "segmentNo": 1,
+            "ticketNum": "8065401546695"
+          }
+        ],
+        "sex": "F",
+        "solutions": [
+          {
+            "currency": "USD",
+            "formOfPayment": "Depends on payment method",
+            "nonRefundableAmount": 0,
+            "paidAmount": 86.24,
+            "refundAmount": 9.02,
+            "refundServiceFee": 8,
+            "usedAmount": 69.22
+          }
+        ]
+      }
+    ],
+    "refundPriceId": "17142098504554584",
+    "refundPricingStatus": "refund_priced",
+    "refundReason": 0,
+    "refundType": 0
+  },
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "success": true
+}

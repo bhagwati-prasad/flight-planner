@@ -1,0 +1,59 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "orderNum": "916787120452531002",
+    "parentOrderNum": "916787120452531001",
+    "refOrderNum": "9167871204525310",
+    "createTime": "2023-03-14 08:12:40",
+    "passengerPriceList": [
+      {
+        "segmentList": [
+          {
+            "segmentNo": 1,
+            "departure": "YVR",
+            "arrival": "MEX",
+            "flightNum": "AC996",
+            "cabinClass": "ECONOMY",
+            "bookingCode": "P",
+            "pnr": "NGLVYT",
+            "ticketNum": "0142154873641"
+          }
+        ],
+        "lastName": "YANGABC",
+        "firstName": "TIFFANY",
+        "psgType": "ADT",
+        "sex": "F",
+        "birthday": "1990-08-23",
+        "nationality": "CA",
+        "solutions": [
+          {
+            "currency": "USD",
+            "paidAmount": 500,
+            "usedAmount": 0,
+            "nonRefundableAmount": 150,
+            "refundServiceFee": 10,
+            "refundAmount": 340,
+            "formOfPayment": "Airline voucher",
+            "voucherNumber": "1234567890123",
+            "voucherFileId": "cc20fde65a836ad3e1555729c11745eb",
+            "voucherCurrency": "THB",
+            "voucherAmount": 222.22,
+            "voucherValidFrom": "2023-03-20",
+            "voucherValidEnd": "2023-03-22",
+            "useFor": "1",
+            "usageLimitation": [
+              0
+            ]
+          }
+        ]
+      }
+    ],
+    "refundType": 1,
+    "refundReason": 2,
+    "orderStatus": "Refund, to be reimbursed",
+    "pnr": "NGLVYT",
+    "platingCarrier": "AC",
+    "journeys": []
+  }
+}

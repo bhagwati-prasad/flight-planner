@@ -1,0 +1,177 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "curOrderNum": "917863582953977101",
+    "originOrder": {
+      "orderStatus": "ISS_PRC",
+      "orderNum": "917863582953977101",
+      "refOrderNum": "9178635829539771",
+      "orderType": "O",
+      "createdTime": "2026-08-10 10:38:16",
+      "pnr": "QDDS5X",
+      "platingCarrier": "SG",
+      "contactName": "PKFARE",
+      "contactMobile": "13378987653",
+      "contactEmail": "test@pkfare.com",
+      "passengers": [
+        {
+          "firstName": "Isaias",
+          "lastName": "Bode",
+          "psgType": "ADT",
+          "nationality": "TR",
+          "sex": "F",
+          "birthday": "1997-07-17",
+          "cardType": "P",
+          "cardNum": "E67126214",
+          "cardExpiredDate": "2030-10-10",
+          "ticketNum": "",
+          "passengerIndex": 1,
+          "seats": [
+            {
+              "airline": "SG",
+              "flightNum": "169",
+              "seatNum": ""
+            },
+            {
+              "airline": "SG",
+              "flightNum": "152",
+              "seatNum": ""
+            }
+          ]
+        }
+      ],
+      "solutions": [
+        {
+          "currency": "CNY",
+          "adtFare": 3998,
+          "adtTax": 2412.66,
+          "tktFee": 0,
+          "merchantFee": 0,
+          "distCost": 0,
+          "coupon": 0,
+          "buyerAmount": 6410.66,
+          "otherFareRules": {
+            "ADT": {
+              "segmentIndexList": [
+                1,
+                2
+              ],
+              "detail": [
+                "Free Seat Selection",
+                "Free Meals",
+                "Free Priority Boarding"
+              ]
+            }
+          },
+          "baggages": {
+            "1": {
+              "carryOn": "1PC10KG",
+              "baggage": "1PC20KG"
+            },
+            "2": {
+              "carryOn": "1PC10KG",
+              "baggage": "1PC20KG"
+            }
+          },
+          "baggageMap": {
+            "ADT": [
+              {
+                "segmentIndexList": [
+                  1
+                ],
+                "baggageAmount": "1PC",
+                "baggageWeight": "20KG",
+                "carryOnAmount": "1PC",
+                "carryOnWeight": "10KG"
+              },
+              {
+                "segmentIndexList": [
+                  2
+                ],
+                "baggageAmount": "1PC",
+                "baggageWeight": "20KG",
+                "carryOnAmount": "1PC",
+                "carryOnWeight": "10KG"
+              }
+            ]
+          },
+          "brandFare": "testlxy",
+          "multiTags": {
+            "SpecialProductType": [
+              {
+                "tagCode": "test-非标",
+                "tagName": "test-非标"
+              }
+            ]
+          }
+        }
+      ],
+      "payGate": "Prepay",
+      "paySerialNum": "PREPAY_20260810183816_917863582953977101_7599",
+      "journeys": [
+        {
+          "journeyTime": 130,
+          "transferCount": 0,
+          "segments": [
+            {
+              "airline": "SG",
+              "flightNum": "169",
+              "equipment": "737",
+              "cabinClass": "ECONOMY",
+              "bookingCode": "E",
+              "departure": "DEL",
+              "arrival": "BOM",
+              "departureTerminal": "T-1D",
+              "arrivalTerminal": "T-1",
+              "departureDate": "2027-07-05",
+              "arrivalDate": "2027-07-06",
+              "departureTime": "22:00",
+              "arrivalTime": "00:10",
+              "flightTime": 130,
+              "codeShare": "N",
+              "fareBasis": "YRT"
+            }
+          ],
+          "departureTime": "22:00",
+          "arrivalTime": "00:10",
+          "departureDate": "2027-07-05",
+          "arrivalDate": "2027-07-06"
+        },
+        {
+          "journeyTime": 145,
+          "transferCount": 0,
+          "segments": [
+            {
+              "airline": "SG",
+              "flightNum": "152",
+              "equipment": "737",
+              "cabinClass": "ECONOMY",
+              "bookingCode": "E",
+              "departure": "BOM",
+              "arrival": "DEL",
+              "departureTerminal": "T-1",
+              "arrivalTerminal": "T-1D",
+              "departureDate": "2027-07-10",
+              "arrivalDate": "2027-07-10",
+              "departureTime": "06:05",
+              "arrivalTime": "08:30",
+              "flightTime": 145,
+              "codeShare": "N",
+              "fareBasis": "YRT"
+            }
+          ],
+          "departureTime": "06:05",
+          "arrivalTime": "08:30",
+          "departureDate": "2027-07-10",
+          "arrivalDate": "2027-07-10"
+        }
+      ],
+      "lastTktTime": "2026-08-10 12:38:00",
+      "paidTime": "2026-08-10 10:38:16",
+      "ancillaryItems": [],
+      "pnrList": [],
+      "permitVoid": 0
+    }
+  }
+}

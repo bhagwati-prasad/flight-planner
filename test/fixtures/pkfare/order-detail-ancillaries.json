@@ -1,0 +1,296 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "orderStatus": "ISSED",
+    "orderNum": "917070354395357001",
+    "refOrderNum": "9170703543953570",
+    "extOrderNum": "123456789",
+    "orderType": "O",
+    "createdTime": "2024-02-04 16:30:40",
+    "postingDate": "2024-02-04 16:31:13",
+    "pnr": "6y6d34",
+    "airPnr": "C3pyn0",
+    "platingCarrier": "VJ",
+    "payGate": "Prepay",
+    "paySerialNum": "PREPAY_20240204163055_917070354395357001_2477",
+    "passengers": [
+      {
+        "firstName": "SHASHA",
+        "lastName": "XIA",
+        "psgType": "ADT",
+        "nationality": "CN",
+        "sex": "M",
+        "birthday": "2003-03-23",
+        "cardType": "P",
+        "cardNum": "E11887134",
+        "cardExpiredDate": "2027-03-31",
+        "ticketNum": "C3pyn0",
+        "passengerIndex": 1,
+        "seats": [
+          {
+            "airline": "VJ",
+            "flightNum": "813",
+            "seatNum": "30C"
+          }
+        ]
+      }
+    ],
+    "journeys": [
+      {
+        "journeyTime": 145,
+        "transferCount": 0,
+        "segments": [
+          {
+            "airline": "VJ",
+            "flightNum": "813",
+            "equipment": "321",
+            "cabinClass": "ECONOMY",
+            "bookingCode": "T",
+            "departure": "SGN",
+            "arrival": "SIN",
+            "departureTerminal": "2",
+            "arrivalTerminal": "4",
+            "departureDate": "2024-03-04",
+            "arrivalDate": "2024-03-04",
+            "departureTime": "06:50",
+            "arrivalTime": "10:15",
+            "flightTime": 145,
+            "codeShare": "N"
+          }
+        ],
+        "departureTime": "06:50",
+        "arrivalTime": "10:15",
+        "departureDate": "2024-03-04",
+        "arrivalDate": "2024-03-04"
+      }
+    ],
+    "solutions": [
+      {
+        "currency": "CNY",
+        "adtFare": 1574,
+        "adtTax": 291,
+        "tktFee": 0,
+        "merchantFee": 0,
+        "distCost": 0,
+        "coupon": 0,
+        "buyerAmount": 1865
+      }
+    ],
+    "lastTktTime": "2024-02-04 18:30:00",
+    "ancillaryItems": [
+      {
+        "itemNumber": "917070354395357002",
+        "itemStatus": "ISSED",
+        "createdTime": "2024-02-04 16:30:40",
+        "saleStage": 0,
+        "ancillaryType": 1,
+        "ancillaryInfo": [
+          {
+            "baggage": {
+              "lastName": "XIA",
+              "firstName": "SHASHA",
+              "psgType": "ADT",
+              "ancillaryType": 1,
+              "payBaggageType": 2,
+              "baggagePiece": 1,
+              "baggageWeight": "30KG",
+              "baggageCurrency": "CNY",
+              "baggagePrice": 40,
+              "segments": [
+                {
+                  "airline": "VJ",
+                  "departure": "SGN",
+                  "departureDate": "2024-03-04",
+                  "departureTime": "06:50",
+                  "arrival": "SIN",
+                  "arrivalDate": "2024-03-04",
+                  "arrivalTime": "10:15",
+                  "flightNum": "813",
+                  "bookingCode": "T",
+                  "cabinClassType": 3
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "itemNumber": "917070354395357004",
+        "itemStatus": "ISSED",
+        "createdTime": "2024-02-04 16:31:18",
+        "saleStage": 1,
+        "ancillaryType": 1,
+        "ancillaryInfo": [
+          {
+            "baggage": {
+              "lastName": "XIA",
+              "firstName": "SHASHA",
+              "psgType": "ADT",
+              "ancillaryType": 1,
+              "payBaggageType": 1,
+              "baggagePiece": 1,
+              "baggageWeight": "10KG",
+              "baggageCurrency": "CNY",
+              "baggagePrice": 20,
+              "segments": [
+                {
+                  "airline": "VJ",
+                  "departure": "SGN",
+                  "departureDate": "2024-03-04",
+                  "departureTime": "06:50",
+                  "arrival": "SIN",
+                  "arrivalDate": "2024-03-04",
+                  "arrivalTime": "10:15",
+                  "flightNum": "813",
+                  "bookingCode": "T",
+                  "cabinClassType": 3
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "itemNumber": "917070354395357003",
+        "itemStatus": "ISSED",
+        "createdTime": "2024-02-04 16:30:40",
+        "saleStage": 0,
+        "ancillaryType": 2,
+        "ancillaryInfo": [
+          {
+            "seat": {
+              "lastName": "XIA",
+              "firstName": "SHASHA",
+              "psgType": "ADT",
+              "seatName": "5A",
+              "column": "A",
+              "row": "5",
+              "seatCurrency": "CNY",
+              "seatPrice": "81.00",
+              "characteristics": [
+                "window"
+              ],
+              "segment": {
+                "airline": "VJ",
+                "departure": "SGN",
+                "departureDate": "2024-03-04",
+                "departureTime": "06:50",
+                "arrival": "SIN",
+                "arrivalDate": "2024-03-04",
+                "arrivalTime": "10:15",
+                "flightNum": "813",
+                "bookingCode": "T",
+                "cabinClassType": 3
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "pnrList": [
+      {
+        "segmentNo": 1,
+        "departure": "SGN",
+        "arrival": "SIN",
+        "flightNum": "813",
+        "pnr": "6y6d34",
+        "airPnr": "C3pyn0",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "T",
+        "ticketNums": [
+          {
+            "ticketNum": "C3pyn0",
+            "passengerIndex": 1
+          }
+        ]
+      }
+    ],
+    "scheduleChangeList": [
+      {
+        "scheduleChangeVersion": "1",
+        "journeys": [
+          {
+            "journeyTime": 205,
+            "transferCount": 0,
+            "segments": [
+              {
+                "airline": "VJ",
+                "flightNum": "813",
+                "equipment": "321",
+                "cabinClass": "ECONOMY",
+                "bookingCode": "T",
+                "departure": "SGN",
+                "arrival": "SIN",
+                "departureTerminal": "2",
+                "arrivalTerminal": "4",
+                "departureDate": "2024-03-04",
+                "arrivalDate": "2024-03-04",
+                "departureTime": "06:50",
+                "arrivalTime": "10:15",
+                "flightTime": 205
+              }
+            ],
+            "departureTime": "06:50",
+            "arrivalTime": "10:15",
+            "departureDate": "2024-03-04",
+            "arrivalDate": "2024-03-04"
+          }
+        ]
+      },
+      {
+        "scheduleChangeVersion": "2",
+        "journeys": [
+          {
+            "journeyTime": 200,
+            "transferCount": 0,
+            "segments": [
+              {
+                "airline": "VJ",
+                "flightNum": "813",
+                "cabinClass": "Y",
+                "bookingCode": "Y",
+                "departure": "SGN",
+                "arrival": "SIN",
+                "departureTerminal": "",
+                "arrivalTerminal": "",
+                "departureDate": "2024-03-04",
+                "arrivalDate": "2024-03-04",
+                "departureTime": "06:55",
+                "arrivalTime": "10:15",
+                "flightTime": 200,
+                "codeShare": "N"
+              }
+            ],
+            "departureTime": "06:55",
+            "arrivalTime": "10:15",
+            "departureDate": "2024-03-04",
+            "arrivalDate": "2024-03-04"
+          }
+        ],
+        "messageId": "4431377",
+        "passengers": [
+          {
+            "lastName": "XIA",
+            "firstName": "SHASHA",
+            "acceptStatus": "ACCEPTED"
+          }
+        ]
+      }
+    ],
+    "permitVoid": 0,
+    "lastVoidTime": "2024-02-04 16:31:18",
+    "checkInInfos": [
+      {
+        "firstName": "SHASHA",
+        "lastName": "XIA",
+        "ticketNum": "C3pyn0",
+        "pnr": "C3pyn0",
+        "airPnr": "C3pyn0",
+        "airline": "VJ",
+        "mailAccount": "aaaaaa",
+        "airlineWebsite": "https://www.spirit.com/home-check-in"
+      }
+    ]
+  }
+}

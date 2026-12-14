@@ -1,0 +1,906 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "searchKey": "HKGBKK20241215YBKKHKG20241230Y1000",
+    "shoppingKey": "ad9d43d0366075e80e6fead02f04b678",
+    "solutions": [
+      {
+        "solutionKey": "2969fbe2c009c37aa60ba6186ad486a4",
+        "solutionId": "649lrOeOrQsnJ2i0st/M3A2vVFBhLAuo1LBFBMTE/4dD5viDMwqwXxDATZcFMIz1t7zwHk9W2dNv65vcCTNcTrw/RYx3+LgO8l1Vh3kManDqMXQqdMlNP1doLc44o0FGDrr3aF00m5klYz8m9AOm1yU3m8KyFagoY887Or+jSJuEz9COuykfzJps7xPXoYALy6nDMfdUCrONj9UM5g68IhfJyNKAhSuGPgBoofGjTj4m+oorO+PZ4te7GWTKBEO7woAqkU5bvNR0nLs37r7ga2N3T9M/2kXqx/pK22SaErLErxwRPr95F2WIsaB2w6eExJfmcCiAtkchyhtTyn1EDU48XU+1NEUhHGsj9Se+/gSFG9gxsawZ0yMKZdA10L93PYf4oipqQpK4MykDRCJxvg==",
+        "fareType": "PRIVATE",
+        "currency": "USD",
+        "adtFare": 198.75,
+        "adtTax": 104.41,
+        "chdFare": 0,
+        "chdTax": 0,
+        "qCharge": 0,
+        "tktFee": 0,
+        "platformServiceFee": 0,
+        "journeys": {
+          "journey_0": [
+            "61c4b92a477da82490aee92382fb6fc9"
+          ],
+          "journey_1": [
+            "5fb64796bcffde1c4c76af5971fa7257"
+          ]
+        },
+        "platingCarrier": "FD",
+        "merchantFee": 0,
+        "adults": 1,
+        "children": 0,
+        "infants": 0,
+        "baggageMap": {
+          "ADT": [
+            {
+              "segmentIndexList": [
+                1,
+                2
+              ],
+              "baggageAmount": "0PC",
+              "baggageWeight": null,
+              "carryOnAmount": "1PC",
+              "carryOnWeight": "7KG",
+              "carryOnSize": null
+            }
+          ]
+        },
+        "miniRuleMap": {
+          "ADT": [
+            {
+              "segmentIndex": [
+                1
+              ],
+              "miniRules": [
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                }
+              ]
+            },
+            {
+              "segmentIndex": [
+                2
+              ],
+              "miniRules": [
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                }
+              ]
+            }
+          ]
+        },
+        "afterSaleRule": null
+      },
+      {
+        "solutionKey": "fced92bb4dbe600b520b62e71b8b4866",
+        "solutionId": "J/eYLq7KnezyfB0y765kxTyGs+Q8WKbc2LH3jSO9/l60m+4swItuIwtlbxHR7B2Oz1d81WWEUhov3wmW1IfyYpvGEf/IG7nGCeoJzuC2c0jTI2+kFdApqu5lyz/YPmJBYdJ6vQXVqpavmMT2LK6PJL385fSLe+Qmmw/HPDcl2TvuIdp8E5i+C9FAEqyOPtaqdVvrVK5Pij13JN/cOgMMO/HhPW329aF8nM1GBWBj1nHbUef+ivQ3krXI+HQ8g+WLqRliLrC6twODWMgXQ9AF3Vfn+0iSiej6vsxjy73hMmiv//r9SetPobrWavNhjpXowcyDczVE7Ngt40cLjhTeNKJlIDhQXuZPlvVWKt5clifsKVeqhYYWMOZJ4/eepY59ub+oKQmfdaSZB6xUg6y7Dg==",
+        "fareType": "PRIVATE",
+        "currency": "USD",
+        "adtFare": 208.28,
+        "adtTax": 116.29,
+        "chdFare": 0,
+        "chdTax": 0,
+        "qCharge": 0,
+        "tktFee": 0,
+        "platformServiceFee": 0,
+        "journeys": {
+          "journey_0": [
+            "ec89101a12c0b3fc3234f88e9bad505a"
+          ],
+          "journey_1": [
+            "d855de07e0347768f9ee439fd535ed8e"
+          ]
+        },
+        "platingCarrier": "UO",
+        "merchantFee": 0,
+        "adults": 1,
+        "children": 0,
+        "infants": 0,
+        "baggageMap": {
+          "ADT": [
+            {
+              "segmentIndexList": [
+                1,
+                2
+              ],
+              "baggageAmount": "0PC",
+              "baggageWeight": null,
+              "carryOnAmount": "1PC",
+              "carryOnWeight": "7KG",
+              "carryOnSize": null
+            }
+          ]
+        },
+        "miniRuleMap": {
+          "ADT": [
+            {
+              "segmentIndex": [
+                1
+              ],
+              "miniRules": [
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                }
+              ]
+            },
+            {
+              "segmentIndex": [
+                2
+              ],
+              "miniRules": [
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                }
+              ]
+            }
+          ]
+        },
+        "afterSaleRule": null
+      },
+      {
+        "solutionKey": "63cd8fa9752db260aff2faf85ab174f2",
+        "solutionId": "649lrOeOrQsnJ2i0st/M3A2vVFBhLAuo1LBFBMTE/4dD5viDMwqwXxDATZcFMIz1t7zwHk9W2dNv65vcCTNcTrw/RYx3+LgO8l1Vh3kManDqMXQqdMlNP1doLc44o0FGDrr3aF00m5klYz8m9AOm1yU3m8KyFagoY887Or+jSJsbeUfKjrf5+d6+1EG66eI3J8+JEGovb2Nc5u5mIY3nOPVbzMiHu31KL++ZJO5JvbtqIHfxVZR+pndnYpoZIIwFXi79kAYwyMc4voEcu/3rALUDn6SGQATV/ocILkleVASwd+doLhBa9y2VZv0CQ1u5gn6IzMBFvewomRiPpMsfSwn4tguK+v8XGi8AJBvoxVsCnS+GZyW1QmxGHcNJ+pVnc87eXX+pDw7vZ4ZCZ4hkiA==",
+        "fareType": "PRIVATE",
+        "currency": "USD",
+        "adtFare": 198.75,
+        "adtTax": 104.41,
+        "chdFare": 0,
+        "chdTax": 0,
+        "qCharge": 0,
+        "tktFee": 0,
+        "platformServiceFee": 0,
+        "journeys": {
+          "journey_0": [
+            "05e3ab77a8f3f59956b85836b5f7de29"
+          ],
+          "journey_1": [
+            "1041fde92193865a67548d0c2d35aa2d"
+          ]
+        },
+        "platingCarrier": "FD",
+        "merchantFee": 0,
+        "adults": 1,
+        "children": 0,
+        "infants": 0,
+        "baggageMap": {
+          "ADT": [
+            {
+              "segmentIndexList": [
+                1,
+                2
+              ],
+              "baggageAmount": "0PC",
+              "baggageWeight": null,
+              "carryOnAmount": "1PC",
+              "carryOnWeight": "7KG",
+              "carryOnSize": null
+            }
+          ]
+        },
+        "miniRuleMap": {
+          "ADT": [
+            {
+              "segmentIndex": [
+                1
+              ],
+              "miniRules": [
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                }
+              ]
+            },
+            {
+              "segmentIndex": [
+                2
+              ],
+              "miniRules": [
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 0,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 1,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 0,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 2,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                },
+                {
+                  "penaltyType": 3,
+                  "isPermited": 0,
+                  "when": 1,
+                  "noShowTime": null,
+                  "noShowTimeUnit": null,
+                  "amount": null,
+                  "currencyCode": null,
+                  "percent": null,
+                  "baseType": null
+                }
+              ]
+            }
+          ]
+        },
+        "afterSaleRule": null
+      }
+    ],
+    "flights": [
+      {
+        "flightId": "d855de07e0347768f9ee439fd535ed8e",
+        "journeyTime": 165,
+        "transferCount": 0,
+        "lastTktTime": null,
+        "segmengtIds": [
+          "f136b71abbaf9ba0f8edbf376cb90efe"
+        ]
+      },
+      {
+        "flightId": "5fb64796bcffde1c4c76af5971fa7257",
+        "journeyTime": 165,
+        "transferCount": 0,
+        "lastTktTime": null,
+        "segmengtIds": [
+          "f4606c103ce1eeadf38c201f6a57e031"
+        ]
+      },
+      {
+        "flightId": "1041fde92193865a67548d0c2d35aa2d",
+        "journeyTime": 155,
+        "transferCount": 0,
+        "lastTktTime": null,
+        "segmengtIds": [
+          "21a5fab1e74e990eba2a94f53210438d"
+        ]
+      },
+      {
+        "flightId": "ec89101a12c0b3fc3234f88e9bad505a",
+        "journeyTime": 180,
+        "transferCount": 0,
+        "lastTktTime": null,
+        "segmengtIds": [
+          "3cace3735ae26409515418e7a0c4ce4e"
+        ]
+      },
+      {
+        "flightId": "61c4b92a477da82490aee92382fb6fc9",
+        "journeyTime": 180,
+        "transferCount": 0,
+        "lastTktTime": null,
+        "segmengtIds": [
+          "74a975f21ad0ce3cfc49d11c32c168ab"
+        ]
+      },
+      {
+        "flightId": "05e3ab77a8f3f59956b85836b5f7de29",
+        "journeyTime": 180,
+        "transferCount": 0,
+        "lastTktTime": null,
+        "segmengtIds": [
+          "74a975f21ad0ce3cfc49d11c32c168ab"
+        ]
+      }
+    ],
+    "segments": [
+      {
+        "segmentId": "21a5fab1e74e990eba2a94f53210438d",
+        "airline": "FD",
+        "flightNum": "502",
+        "equipment": "32S",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "A",
+        "availabilityCount": 5,
+        "departure": "DMK",
+        "arrival": "HKG",
+        "departureTerminal": "2",
+        "arrivalTerminal": "1",
+        "departureDate": 1735552500000,
+        "arrivalDate": 1735565400000,
+        "flightTime": 155,
+        "stayTime": null,
+        "codeShare": "N",
+        "opFltNo": null,
+        "opFltAirline": null,
+        "stopover": null,
+        "fareBasis": "YRT",
+        "strDepartureDate": "2024-12-30",
+        "strDepartureTime": "17:55",
+        "strArrivalDate": "2024-12-30",
+        "strArrivalTime": "21:30"
+      },
+      {
+        "segmentId": "74a975f21ad0ce3cfc49d11c32c168ab",
+        "airline": "FD",
+        "flightNum": "501",
+        "equipment": "32S",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "Z",
+        "availabilityCount": 5,
+        "departure": "HKG",
+        "arrival": "DMK",
+        "departureTerminal": "1",
+        "arrivalTerminal": "2",
+        "departureDate": 1734244800000,
+        "arrivalDate": 1734252000000,
+        "flightTime": 180,
+        "stayTime": null,
+        "codeShare": "N",
+        "opFltNo": null,
+        "opFltAirline": null,
+        "stopover": null,
+        "fareBasis": "YRT",
+        "strDepartureDate": "2024-12-15",
+        "strDepartureTime": "14:40",
+        "strArrivalDate": "2024-12-15",
+        "strArrivalTime": "16:40"
+      },
+      {
+        "segmentId": "f136b71abbaf9ba0f8edbf376cb90efe",
+        "airline": "UO",
+        "flightNum": "705",
+        "equipment": "32S",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "X",
+        "availabilityCount": 9,
+        "departure": "BKK",
+        "arrival": "HKG",
+        "departureTerminal": null,
+        "arrivalTerminal": "1",
+        "departureDate": 1735531800000,
+        "arrivalDate": 1735545300000,
+        "flightTime": 165,
+        "stayTime": null,
+        "codeShare": "N",
+        "opFltNo": null,
+        "opFltAirline": null,
+        "stopover": null,
+        "fareBasis": "YRT",
+        "strDepartureDate": "2024-12-30",
+        "strDepartureTime": "12:10",
+        "strArrivalDate": "2024-12-30",
+        "strArrivalTime": "15:55"
+      },
+      {
+        "segmentId": "3cace3735ae26409515418e7a0c4ce4e",
+        "airline": "UO",
+        "flightNum": "700",
+        "equipment": "32S",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "V",
+        "availabilityCount": 9,
+        "departure": "HKG",
+        "arrival": "BKK",
+        "departureTerminal": "1",
+        "arrivalTerminal": null,
+        "departureDate": 1734240900000,
+        "arrivalDate": 1734248100000,
+        "flightTime": 180,
+        "stayTime": null,
+        "codeShare": "N",
+        "opFltNo": null,
+        "opFltAirline": null,
+        "stopover": null,
+        "fareBasis": "YRT",
+        "strDepartureDate": "2024-12-15",
+        "strDepartureTime": "13:35",
+        "strArrivalDate": "2024-12-15",
+        "strArrivalTime": "15:35"
+      },
+      {
+        "segmentId": "f4606c103ce1eeadf38c201f6a57e031",
+        "airline": "FD",
+        "flightNum": "504",
+        "equipment": "32S",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "A",
+        "availabilityCount": 5,
+        "departure": "DMK",
+        "arrival": "HKG",
+        "departureTerminal": "2",
+        "arrivalTerminal": "1",
+        "departureDate": 1735543800000,
+        "arrivalDate": 1735557300000,
+        "flightTime": 165,
+        "stayTime": null,
+        "codeShare": "N",
+        "opFltNo": null,
+        "opFltAirline": null,
+        "stopover": null,
+        "fareBasis": "YRT",
+        "strDepartureDate": "2024-12-30",
+        "strDepartureTime": "15:30",
+        "strArrivalDate": "2024-12-30",
+        "strArrivalTime": "19:15"
+      }
+    ]
+  }
+}

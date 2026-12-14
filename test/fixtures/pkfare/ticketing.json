@@ -1,0 +1,10 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "orderNum": "1012704540",
+    "orderAmount": 2015,
+    "transactionExpense": 2.02,
+    "payAmount": 2017.02
+  }
+}

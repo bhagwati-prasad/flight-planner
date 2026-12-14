@@ -1,0 +1,165 @@
+{
+  "authentication": {
+    "sign": "",
+    "partnerId": ""
+  },
+  "booking": {
+    "passengers": [
+      {
+        "passengerIndex": 1,
+        "birthday": "1993-06-22",
+        "firstName": "Mary",
+        "lastName": "Jones",
+        "nationality": "PH",
+        "psgType": "ADT",
+        "sex": "F",
+        "ffpNumber": "125003559853",
+        "ffpAirline": "CA",
+        "ktn": "1029490",
+        "redress": "2039401"
+      },
+      {
+        "passengerIndex": 2,
+        "birthday": "2021-04-12",
+        "firstName": "Jason",
+        "lastName": "Smith",
+        "nationality": "PH",
+        "psgType": "CHD",
+        "sex": "M",
+        "ffpNumber": "125003559853",
+        "ffpAirline": "CA",
+        "ktn": null,
+        "redress": null
+      },
+      {
+        "passengerIndex": 3,
+        "birthday": "2023-11-24",
+        "firstName": "Laura",
+        "lastName": "Smith",
+        "nationality": "PH",
+        "psgType": "INF",
+        "sex": "F",
+        "associatedPassengerIndex": 1
+      }
+    ],
+    "solution": {
+      "solutionId": "OqDCC1j2GhG9XTKOd0/KF+6M/7Mn+gurPNfAlXIf00HtDIJIZmfk2/NfuNJ8U2NS4KZ5IHjxWoNYHt7SgOgt+PwbtwEji+tazJ+2u2Gmmtxr0fPZjbWUBzlNkMCRhoB3Rzt0Av7jBdhCM4LocbIrD0YzA4S6SxfrTr0woQVRPS1WLvZhJwx7IzWEctrqdnv7TOEK5QbnBDh8RalKJoykngem8SOx/0E4p6mjulWQH8XYvBwaq+THRi7ZdDLHgOLvAWpM+ja0R8Rzzu3yPfD5iNXaG1LUs87R+yDEjYQH7fY0BkctfLCoLVVZSMVyyA2UgwLRCazQwDXmYe29tsiNAg==",
+      "adtFare": 117.25,
+      "adtTax": 59.11,
+      "chdFare": 108.87,
+      "chdTax": 59.11,
+      "infFare": 28.45,
+      "infTax": 0,
+      "journeys": {
+        "journey_0": [
+          {
+            "airline": "FD",
+            "flightNum": "503",
+            "arrival": "DMK",
+            "arrivalDate": "2024-12-31",
+            "arrivalTime": "00:20",
+            "departure": "HKG",
+            "departureDate": "2024-12-30",
+            "departureTime": "22:20",
+            "bookingCode": "A"
+          }
+        ]
+      }
+    },
+    "contact": {
+      "name": "AndyGuan",
+      "email": "an-dy.gu_an@pkfare.com",
+      "telCode": "+86",
+      "mobile": "17826050868",
+      "buyerEmail": "alan.wang@pkfare.com",
+      "buyerTelCode": "+86",
+      "buyerMobile": "18066793072"
+    },
+    "ancillary": [
+      {
+        "ancillaries": {
+          "baggage": [
+            {
+              "ancillaryType": 1,
+              "ancillaryKey": "0c3596cc08171e66748b91bdad5c1e57",
+              "payBaggageType": "1",
+              "baggagePiece": "2",
+              "baggageWeight": "36KG",
+              "baggageCurrency": "CNY",
+              "baggagePrice": "95.0",
+              "description": "",
+              "ancillaryJourneys": [
+                {
+                  "airline": "FD",
+                  "flightNum": "503",
+                  "arrival": "DMK",
+                  "arrivalDate": "2024-12-31",
+                  "arrivalTime": "00:20",
+                  "departure": "HKG",
+                  "departureDate": "2024-12-30",
+                  "departureTime": "22:20",
+                  "bookingCode": "A"
+                }
+              ],
+              "buyerOrder": " "
+            }
+          ],
+          "seat": [
+            {
+              "ancillaryKey": "4f556396a9e7490cccb75a91ae19dbca",
+              "ancillaryType": "2",
+              "ancillarySegment": {
+                "departureTime": "00:05",
+                "flightNum": "896",
+                "arrival": "SGN",
+                "arrivalTime": "06:20",
+                "bookingCode": "I",
+                "departure": "DEL",
+                "departureDate": "2023-11-30",
+                "airline": "VJ",
+                "arrivalDate": "2023-11-30"
+              },
+              "characteristics": [
+                "middle"
+              ],
+              "row": "26",
+              "column": "B",
+              "seatName": "26B",
+              "seatPrice": "8.3",
+              "seatCurrency": "USD"
+            },
+            {
+              "ancillaryKey": "b9fb374c9c7fb51d88b04b415027be67",
+              "ancillaryType": "2",
+              "ancillarySegment": {
+                "departureTime": "17:20",
+                "flightNum": "632",
+                "arrival": "DAD",
+                "arrivalTime": "18:35",
+                "bookingCode": "I",
+                "departure": "SGN",
+                "departureDate": "2023-11-30",
+                "airline": "VJ",
+                "arrivalDate": "2023-11-30"
+              },
+              "characteristics": [
+                "window"
+              ],
+              "row": "26",
+              "column": "A",
+              "seatName": "26A",
+              "seatPrice": "8.3",
+              "seatCurrency": "USD"
+            }
+          ]
+        },
+        "ancillaryPassenger": {
+          "firstName": "Mary",
+          "lastName": "Jones",
+          "psgType": "ADT",
+          "sex": "F"
+        }
+      }
+    ]
+  }
+}

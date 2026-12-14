@@ -1,0 +1,95 @@
+{
+  "errorCode": "0",
+  "errorMsg": "ok",
+  "data": {
+    "orderNum": "917132752968703001",
+    "pnr": "WC7JP4",
+    "solution": {
+      "solutionKey": "0bbef6a2cfbaf9188b344fbb7229dd2b",
+      "solutionId": "OqDCC1j2GhG9XTKOd0/KF+6M/7Mn+gurPNfAlXIf00HtDIJIZmfk2/NfuNJ8U2NS4KZ5IHjxWoNYHt7SgOgt+PwbtwEji+tazJ+2u2Gmmtxr0fPZjbWUBzlNkMCRhoB3Rzt0Av7jBdhCM4LocbIrD0YzA4S6SxfrTr0woQVRPS1WLvZhJwx7IzWEctrqdnv7TOEK5QbnBDh8RalKJoykngem8SOx/0E4p6mjulWQH8XYvBwaq+THRi7ZdDLHgOLvAWpM+ja0R8Rzzu3yPfD5iNXaG1LUs87R+yDEjYQH7fY0BkctfLCoLVVZSMVyyA2UgwLRCazQwDXmYe29tsiNAg==",
+      "fareType": "PRIVATE",
+      "currency": "USD",
+      "adtFare": 117.25,
+      "adtTax": 59.11,
+      "chdFare": 108.87,
+      "chdTax": 59.11,
+      "infFare": 28.45,
+      "infTax": 0,
+      "qCharge": 0,
+      "tktFee": 0,
+      "platformServiceFee": 0,
+      "journeys": {
+        "journey_0": [
+          "3ca255ac07063fd19f13a4c4055aade2"
+        ]
+      },
+      "platingCarrier": "FD",
+      "merchantFee": 0,
+      "adults": 1,
+      "children": 1,
+      "infants": 1,
+      "baggageMap": {
+        "CHD": [
+          {
+            "segmentIndexList": [
+              1
+            ],
+            "baggageAmount": "0PC",
+            "carryOnAmount": "1PC",
+            "carryOnWeight": "7KG"
+          }
+        ],
+        "INF": [
+          {
+            "segmentIndexList": [
+              1
+            ]
+          }
+        ],
+        "ADT": [
+          {
+            "segmentIndexList": [
+              1
+            ],
+            "baggageAmount": "0PC",
+            "carryOnAmount": "1PC",
+            "carryOnWeight": "7KG"
+          }
+        ]
+      }
+    },
+    "flights": [
+      {
+        "flightId": "3ca255ac07063fd19f13a4c4055aade2",
+        "journeyTime": 180,
+        "transferCount": 0,
+        "segmengtIds": [
+          "ea3506f2711c19a82c12bf157fa6b153"
+        ]
+      }
+    ],
+    "segments": [
+      {
+        "segmentId": "ea3506f2711c19a82c12bf157fa6b153",
+        "airline": "FD",
+        "flightNum": "503",
+        "equipment": "320",
+        "cabinClass": "ECONOMY",
+        "bookingCode": "A",
+        "availabilityCount": 5,
+        "departure": "HKG",
+        "arrival": "DMK",
+        "departureTerminal": "1",
+        "arrivalTerminal": "2",
+        "departureDate": 1735568400000,
+        "arrivalDate": 1735575600000,
+        "flightTime": 180,
+        "codeShare": "N",
+        "strDepartureDate": "2024-12-30",
+        "strDepartureTime": "22:20",
+        "strArrivalDate": "2024-12-31",
+        "strArrivalTime": "00:20"
+      }
+    ]
+  }
+}
