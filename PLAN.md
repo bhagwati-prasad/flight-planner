@@ -221,6 +221,21 @@ Acceptance criteria:
 
 ---
 
+### FP-E10: Booking lists (Done; Amadeus queues not yet tested live)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-47 | Keep the bookings made or opened through the app in SQLite (Node's built-in `node:sqlite`, no dependency). Schema in `migrations/001_create_bookings.sql`, applied by a small runner when the app starts and by `npm run db:migrate`. The database, `data/flight-planner.db`, is committed. | 3 | Done |
+| FP-48 | `GET /api/:provider/bookings` and "Show all PKFare / Amadeus / Mock bookings" buttons: booking id, PNR, passengers, route, departure, last known status, price, last seen, and Open (reads the live booking). Works without the provider's credentials. | 2 | Done |
+| FP-49 | Amadeus office queues: `GET /api/:provider/queues/:queueId?officeId=&category=&max=` (Queue List) lists the PNRs on a queue, including bookings made outside the app. Open a PNR through `GET /v1/booking/flight-orders/by-reference`; "Open booking" takes an Amadeus PNR too. | 3 | Done |
+
+Acceptance criteria:
+- Neither provider has an API that lists all of a buyer's bookings (PKFare: none in its docs; Amadeus: only Queue List, per office queue), so the list is the app's own record. Bookings made elsewhere appear only on an Amadeus queue.
+- A booking is recorded when it is made, opened, refreshed or ticketed, and its status when it is cancelled. A later answer that leaves fields out keeps the earlier values. A database problem is logged and never fails the booking call.
+- Only what the list shows is stored: no passports, birth dates, emails or phone numbers, because the database file is committed. Passenger names and booking references are stored; commit the file only with test bookings in it.
+- Tests use in-memory databases, so running them never changes the committed file.
+- Queue List: the spec's schema has lists where its example has single objects, writes `dateTime` where the example writes `datetime`, and its example links to `/v1/queue-list/pnr?queueNumber=` while the operation is `GET /office/queues/{queue-id}`. The operation's path is used and both shapes are read; check the path when testing live.
+
 ## 5. Risks and open questions
 
 1. **No live calls from the development container.** PKFare and Amadeus hosts are not reachable

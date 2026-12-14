@@ -1,0 +1,32 @@
+{
+  "data": [
+    {
+      "type": "pnrList",
+      "id": "xsd123",
+      "creation": {
+        "datetime": "2018-11-19T04:54"
+      },
+      "travelers": {
+        "names": {
+          "lastName": "SHARMA"
+        }
+      },
+      "products": {
+        "airSegment": {
+          "segment": {
+            "number": "1234",
+            "carrierCode": "6x"
+          }
+        }
+      },
+      "originLocationCode": "PAR",
+      "destinationLocationCode": "BLR"
+    }
+  ],
+  "meta": {
+    "count": "1",
+    "links": {
+      "self": "https://test.api.amadeus.com/v1/queue-list/pnr?queueNumber=1&max=1"
+    }
+  }
+}

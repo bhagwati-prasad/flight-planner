@@ -38,6 +38,7 @@ Open http://localhost:3000. Use `npm run dev` instead to restart automatically w
 | --- | --- |
 | `PORT` | Port to listen on (default 3000) |
 | `HTTP_TIMEOUT_MS` | Timeout for each provider call (default 60000) |
+| `DB_PATH` | The SQLite database for the booking list (default `data/flight-planner.db`) |
 | `PKFARE_BASE_URL` | Default `https://api.pkfare.com` (sandbox). PKFare gives you the production host after UAT. |
 | `PKFARE_AUTH` | `legacy` (default): `sign = MD5(partnerId + partnerKey)` in the body. `v2`: Signature V2 HMAC headers. Your PKFare account manager sets which one your Partner ID accepts. |
 | `PKFARE_PARTNER_ID` | Always |
@@ -106,6 +107,8 @@ the provider requests made for that call, with secrets masked.
 | Method and path | Body |
 | --- | --- |
 | `GET /api/providers` | |
+| `GET /api/:provider/bookings` | No body. The bookings made or opened through this app, latest first, with their last known status |
+| `GET /api/:provider/queues/:queueId?officeId=&category=&max=` | No body. Amadeus only: the PNRs on an office queue (open one with `GET /api/amadeus/bookings/<PNR>`) |
 | `POST /api/:provider/search` | `{ legs: [{ origin, destination, date }], passengers: { adults, children, infants }, cabin?, nonStop?, maxResults? }` |
 | `POST /api/:provider/price` | `{ offerId }` |
 | `POST /api/:provider/fare-rules` | `{ offerId }`, where `offerId` comes from `/price`. Returns `{ penalties, texts }`. |
@@ -142,6 +145,27 @@ curl -s localhost:3000/api/mock/price -H 'content-type: application/json' -d '{"
 curl -s localhost:3000/api/mock/bookings -H 'content-type: application/json' -d '{"offerId":"<id from price>","passengers":[{"type":"ADT","firstName":"James","lastName":"Walker","gender":"M","dateOfBirth":"1990-01-15","nationality":"SG","document":{"number":"E1234567","expiryDate":"2031-01-01","issuingCountry":"SG"}}],"contact":{"firstName":"James","lastName":"Walker","email":"james@example.com","phoneCountryCode":"65","phone":"91234567"}}'
 ```
 
+## Booking lists and the database
+
+Neither PKFare nor Amadeus can list all of your bookings, so the app keeps its own record: every
+booking it makes, opens, refreshes, tickets or cancels goes into an SQLite database (Node's built-in
+`node:sqlite`). The "Show all … bookings" buttons on the page list them, and Open reads the live
+booking. For Amadeus you can also list the bookings on an office queue, which includes ones made
+elsewhere, and open them by PNR.
+
+- The database is `data/flight-planner.db` (or `DB_PATH`), and it is committed to the repository.
+  It stores booking ids, PNRs, passenger names, route, status and price, but no passports, dates of
+  birth, emails or phone numbers. Commit it only with test bookings in it.
+- The schema is in `migrations/`, one `.sql` file per change, applied in name order. The app applies
+  new migrations when it starts; you can also run them yourself:
+
+```bash
+npm run db:migrate
+```
+
+To add a table or column, add the next file (e.g. `migrations/002_add_notes.sql`) rather than
+editing an applied one.
+
 ## Tests
 
 ```bash
@@ -176,11 +200,14 @@ src/
   http.ts                outbound HTTP, call recording, secret masking
   booking/               shared interface, models, errors, passenger numbering
   api/                   REST routes, input validation, in-memory offer store
+  db/                    SQLite: migration runner, booking history, migrate script
   providers/
     index.ts             builds the providers from .env
     mock/                made-up data, no credentials needed
     pkfare/              client (legacy + Signature V2 auth), signature, provider mapping
     amadeus/             client (OAuth2 token), provider mapping
+migrations/              SQL migrations, applied in name order
+data/flight-planner.db   the SQLite database (committed)
 public/                  the test page (plain HTML, CSS and JavaScript)
 test/                    node:test tests and fixtures taken from the docs
 ```

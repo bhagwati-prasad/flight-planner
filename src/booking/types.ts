@@ -249,6 +249,27 @@ export interface DocumentFile {
   data: Uint8Array;
 }
 
+/** A booking (PNR) waiting on an office queue. Open it with getBooking(pnr). */
+export interface QueuedBooking {
+  pnr: string;
+  createdAt?: string;
+  passengers: string[];
+  /** e.g. "SIN→BKK", when the provider says. */
+  route?: string;
+  /** e.g. ["TR636 SIN→BKK 2027-01-13T17:40"] */
+  flights: string[];
+  raw: unknown;
+}
+
+export interface QueueQuery {
+  /** Office whose queue to read, when it is not the default one. */
+  officeId?: string;
+  /** Queue category, default 0. */
+  category?: number;
+  /** Most bookings to return. */
+  max?: number;
+}
+
 /** A file downloaded from the provider, e.g. an airline voucher. */
 export interface DownloadedFile {
   name: string;
@@ -410,4 +431,7 @@ export interface BookingProvider {
 
   /** Download a file by id: a voucher, an EMD, or an uploaded document. */
   downloadDocument?(fileId: string): Promise<DownloadedFile>;
+
+  /** The bookings (PNRs) on an office queue, including ones made outside this app. */
+  getQueue?(queueId: string, query?: QueueQuery): Promise<QueuedBooking[]>;
 }

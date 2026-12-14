@@ -5,6 +5,8 @@
 //   issueTicket  -> POST /v1/booking/flight-orders/{id}/issuance
 //   getBooking   -> GET  /v1/booking/flight-orders/{id}
 //   cancel       -> DELETE /v1/booking/flight-orders/{id}
+//   getBooking by record locator -> GET /v1/booking/flight-orders/by-reference
+//   getQueue     -> GET /v1/office/queues/{queue-id} (Queue List)
 //   getFareRules -> POST /v1/shopping/flight-offers/pricing?include=detailed-fare-rules
 //   getAncillaries -> POST /v1/shopping/flight-offers/pricing?include=bags, and POST /v1/shopping/seatmaps
 //                     (SeatMap Display: the spec in docs/ is the public Self-Service one)
@@ -27,6 +29,8 @@ import type {
   PassengerType,
   PenaltyRule,
   PricedOffer,
+  QueuedBooking,
+  QueueQuery,
   SearchRequest,
 } from '../../booking/types.ts';
 import type { AmadeusClient } from './client.ts';
@@ -379,6 +383,61 @@ export function seatOptions(maps: AmSeatMap[], offer: AmFlightOffer): AncillaryO
   return options;
 }
 
+/** One PNR from Queue List. The spec's schema has lists where its example has single objects. */
+interface AmQueuedPnr {
+  id?: string;
+  creation?: { dateTime?: string; datetime?: string };
+  travelers?: OneOrMany<{ names?: OneOrMany<{ firstName?: string; lastName?: string }> }>;
+  products?: OneOrMany<{
+    airSegment?: {
+      segment?: {
+        carrierCode?: string;
+        number?: string;
+        departure?: { iataCode?: string; localDateTime?: string };
+        arrival?: { iataCode?: string; localDateTime?: string };
+      };
+    };
+  }>;
+  originLocationCode?: string;
+  destinationLocationCode?: string;
+}
+
+type OneOrMany<T> = T | T[];
+
+function many<T>(value: OneOrMany<T> | undefined | null): T[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+/** Queue List entries -> queued bookings. The id is "PNR-creation date", e.g. "ABC123-2019-10-05". */
+export function queuedBookings(items: AmQueuedPnr[]): QueuedBooking[] {
+  return items.map((item) => {
+    const segments = many(item.products)
+      .map((p) => p.airSegment?.segment)
+      .filter((s) => !!s);
+    const flights = segments.map((s) =>
+      [`${s.carrierCode ?? ''}${s.number ?? ''}`, s.departure?.iataCode && s.arrival?.iataCode ? `${s.departure.iataCode}→${s.arrival.iataCode}` : '', s.departure?.localDateTime?.slice(0, 16) ?? '']
+        .filter(Boolean)
+        .join(' '),
+    );
+    const first = segments[0]?.departure?.iataCode;
+    const last = segments.at(-1)?.arrival?.iataCode;
+    const origin = item.originLocationCode ?? first;
+    const destination = item.destinationLocationCode ?? last;
+    return {
+      pnr: String(item.id ?? '').split('-')[0],
+      createdAt: item.creation?.dateTime ?? item.creation?.datetime,
+      passengers: many(item.travelers)
+        .flatMap((t) => many(t.names))
+        .map((n) => `${n.firstName ?? ''} ${n.lastName ?? ''}`.trim())
+        .filter(Boolean),
+      ...(origin && destination ? { route: `${origin}→${destination}` } : {}),
+      flights,
+      raw: item,
+    };
+  });
+}
+
 /** Bags and seats already in an order, from each traveler's additionalServices. */
 function bookedExtras(order: AmFlightOrder, offer: AmFlightOffer): BookedAncillary[] {
   const names = new Map((order.travelers ?? []).map((t) => [t.id, `${t.name?.firstName ?? ''} ${t.name?.lastName ?? ''}`.trim()]));
@@ -618,8 +677,35 @@ export class AmadeusProvider implements BookingProvider {
   }
 
   async getBooking(bookingId: string): Promise<Booking> {
+    // A 6-character record locator (e.g. from a queue) is looked up by reference;
+    // flight-order ids are much longer.
+    if (/^[A-Z0-9]{6}$/i.test(bookingId)) {
+      const reference = bookingId.toUpperCase();
+      const res = await this.#client.request<{ data?: AmFlightOrder[] }>({
+        method: 'GET',
+        path: `/v1/booking/flight-orders/by-reference?reference=${reference}&originSystemCode=GDS`,
+      });
+      const order = res.data?.[0];
+      if (!order) throw new ProviderError(this.name, 'NOT_FOUND', `No flight order for record locator ${reference}`, res);
+      return orderToBooking(order, res);
+    }
     const res = await this.#client.request<{ data: AmFlightOrder }>({ method: 'GET', path: orderPath(bookingId) });
     return orderToBooking(res.data, res);
+  }
+
+  async getQueue(queueId: string, query: QueueQuery = {}): Promise<QueuedBooking[]> {
+    // The spec's operation is GET /office/queues/{queue-id} on .../v1 (its example's self link
+    // shows /v1/queue-list/pnr?queueNumber=, which this does not use).
+    const params = new URLSearchParams();
+    if (query.max) params.set('max', String(query.max));
+    if (query.category !== undefined) params.set('category', String(query.category));
+    if (query.officeId) params.set('officeId', query.officeId);
+    const search = params.size ? `?${params}` : '';
+    const res = await this.#client.request<{ data?: AmQueuedPnr[] }>({
+      method: 'GET',
+      path: `/v1/office/queues/${encodeURIComponent(queueId)}${search}`,
+    });
+    return queuedBookings(res.data ?? []);
   }
 
   async cancel(bookingId: string): Promise<CancelResult> {

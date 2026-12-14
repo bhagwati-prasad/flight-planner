@@ -541,6 +541,39 @@ describe('REST API', () => {
     }
   });
 
+  it('lists the bookings made or opened through the app, with their last known status', async () => {
+    const { id: ticketed } = await mockBooking();
+    const { id: cancelled } = await mockBooking(false);
+    await call('DELETE', `/mock/bookings/${cancelled}`);
+
+    const list = await call('GET', '/mock/bookings');
+    assert.equal(list.status, 200);
+    const rows = new Map(list.json.data.map((r: any) => [r.bookingId, r]));
+    const row: any = rows.get(ticketed);
+    assert.equal(row.status, 'ticketed');
+    assert.equal(row.passengers, 'James Walker');
+    assert.equal(row.route, 'SIN→BKK');
+    assert.equal((rows.get(cancelled) as any).status, 'cancelled');
+    // latest first
+    assert.equal(list.json.data[0].bookingId, cancelled);
+
+    const unknown = await call('GET', '/nope/bookings');
+    assert.equal(unknown.status, 404);
+  });
+
+  it('checks office queue queries, and answers 501 where there are no queues', async () => {
+    const bad = await call('GET', '/amadeus/queues/abc?officeId=NCE-1&max=999&category=x');
+    assert.equal(bad.status, 400);
+    assert.deepEqual(bad.json.error.details, [
+      'the queue must be a queue number, e.g. 50',
+      'officeId must be letters and digits, e.g. NCE1A0950',
+      'category must be a whole number from 0 to 255',
+      'max must be a whole number from 1 to 250',
+    ]);
+    const mock = await call('GET', '/mock/queues/50');
+    assert.equal(mock.status, 501);
+  });
+
   it('answers 501 for void and refund where the provider has no such API', async () => {
     for (const path of ['void', 'refund-quote', 'refund']) {
       const res = await call('POST', `/amadeus/bookings/ABC123/${path}`);
@@ -587,6 +620,10 @@ describe('REST API', () => {
       assert.equal(json.error.code, 'PROVIDER_NOT_CONFIGURED');
       assert.equal(json.error.provider, 'amadeus');
       assert.deepEqual(json.error.details.missing, ['AMADEUS_CLIENT_ID', 'AMADEUS_CLIENT_SECRET']);
+      // The booking list needs no credentials.
+      const list = await fetch(`http://localhost:${port}/api/amadeus/bookings`);
+      assert.equal(list.status, 200);
+      assert.deepEqual(((await list.json()) as any).data, []);
     } finally {
       local.close();
     }

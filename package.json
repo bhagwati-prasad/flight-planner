@@ -12,7 +12,8 @@
     "dev": "node --env-file-if-exists=.env --watch src/server.ts",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "db:migrate": "node --env-file-if-exists=.env src/db/migrate.ts"
   },
   "dependencies": {
     "express": "^5.3.0"

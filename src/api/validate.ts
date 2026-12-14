@@ -6,6 +6,7 @@ import type {
   AncillaryOption,
   Cabin,
   DocumentFile,
+  QueueQuery,
   RefundReason,
   RefundRequest,
   VoidRequest,
@@ -173,6 +174,30 @@ export function parseRefundRequest(body: unknown): RefundRequest {
 
   problems.throwIfAny();
   return request;
+}
+
+/** Office queue query: ?officeId=NCE1A0950&category=0&max=20 */
+export function parseQueueQuery(queueId: string, query: Record<string, unknown>): QueueQuery {
+  const problems = new Problems();
+  if (!/^\d{1,3}$/.test(queueId)) problems.add('the queue must be a queue number, e.g. 50');
+  const result: QueueQuery = {};
+  const officeId = typeof query.officeId === 'string' ? query.officeId.trim().toUpperCase() : '';
+  if (officeId) {
+    if (!/^[A-Z0-9]{3,12}$/.test(officeId)) problems.add('officeId must be letters and digits, e.g. NCE1A0950');
+    else result.officeId = officeId;
+  }
+  for (const [key, min, max] of [
+    ['category', 0, 255],
+    ['max', 1, 250],
+  ] as const) {
+    const raw = query[key];
+    if (raw === undefined || raw === '') continue;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < min || value > max) problems.add(`${key} must be a whole number from ${min} to ${max}`);
+    else result[key] = value;
+  }
+  problems.throwIfAny();
+  return result;
 }
 
 /** A document upload: the raw file in the body, its name (and optionally MIME type) in the query. */
