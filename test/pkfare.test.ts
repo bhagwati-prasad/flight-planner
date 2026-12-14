@@ -119,6 +119,55 @@ describe('PKFare client', () => {
     assert.equal(req.headers['X-PK-Signature'], expected);
   });
 
+  it('sends lowercase "authentication" to every endpoint, as the request examples do', async () => {
+    // Many PKFare schemas say "Authentication", but PKFare answers that with P006 (seen live on
+    // PrecisePricing V12); every request example says "authentication".
+    const { provider, requests } = providerWith([
+      ['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })],
+      ['precisePricing_V12', () => ({ body: fixture('pkfare/pricing-roundtrip.json') })],
+      ['penaltyV4', () => ({ body: fixture('pkfare/penalty-remark.json') })],
+      ['ancillaryPricingV7', () => ({ body: fixture('pkfare/ancillary-pricing.json') })],
+      ['preciseBooking_V8', () => ({ body: fixture('pkfare/booking.json') })],
+      ['orderPricingV6', () => ({ body: fixture('pkfare/order-pricing.json') })],
+      ['/json/ticketing', () => ({ body: fixture('pkfare/ticketing.json') })],
+      ['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-infant.json') })],
+      ['/json/cancel', () => ({ body: fixture('pkfare/cancel.json') })],
+      ['/json/voiding/v2', () => ({ body: fixture('pkfare/void.json') })],
+      ['/json/refundPricing/generate', () => ({ body: fixture('pkfare/refund-pricing.json') })],
+      ['/json/refundPricing/check', () => ({ body: fixture('pkfare/refund-pricing-check.json') })],
+      ['/json/refund-api/refundRequest', () => ({ body: fixture('pkfare/refund-request.json') })],
+      ['/json/refund-api/checkRefund', () => ({ body: fixture('pkfare/check-refund.json') })],
+      ['/json/refundReimburse/check', () => ({ body: fixture('pkfare/check-reimbursed.json') })],
+      ['/json/downloadAttachmentFile', () => ({ bytes: new Uint8Array([1]), headers: { 'content-type': 'application/pdf' } })],
+    ]);
+    const [offer] = await provider.search(roundTrip);
+    const priced = await provider.price(offer);
+    await provider.getFareRules(priced);
+    await provider.getAncillaries(priced);
+    await provider.book({
+      offer: priced,
+      passengers: [
+        { type: 'ADT', firstName: 'Mary', lastName: 'Jones', gender: 'F', dateOfBirth: '1993-06-22', nationality: 'PH' },
+        { type: 'CHD', firstName: 'Ann', lastName: 'Jones', gender: 'F', dateOfBirth: '2018-06-22', nationality: 'PH' },
+      ],
+      contact: { firstName: 'Mary', lastName: 'Jones', email: 'mary@example.com', phoneCountryCode: '63', phone: '9171234567' },
+    });
+    await provider.issueTicket('1');
+    await provider.cancel('1');
+    await provider.voidTicket('1');
+    await provider.quoteRefund('1');
+    await provider.quoteRefund('1', { quoteId: 'q' });
+    await provider.refund('1');
+    await provider.getAfterSalesStatus('1');
+    await provider.downloadDocument('f');
+
+    assert.equal(new Set(requests.map((r) => r.path)).size, 16);
+    for (const req of requests) {
+      assert.deepEqual(Object.keys(req.body.authentication ?? {}), ['partnerId', 'sign'], req.path);
+      assert.equal(req.body.Authentication, undefined, req.path);
+    }
+  });
+
   it('turns an errorCode other than "0" into a ProviderError', async () => {
     const { provider } = providerWith([['shoppingV10', () => ({ body: fixture('pkfare/shopping-error-b013.json') })]]);
     await assert.rejects(provider.search(roundTrip), (err: unknown) => {
@@ -189,7 +238,7 @@ describe('PKFare booking flow', () => {
     const priced = await provider.price(offer);
 
     const sent = requests[1].body;
-    assert.ok(sent.Authentication, 'PrecisePricing uses "Authentication"');
+    assert.ok(sent.authentication && !sent.Authentication, 'lowercase "authentication", as in the examples');
     const raw = offer.raw as PkOfferRaw;
     assert.equal(sent.pricing.solutionId, raw.solution.solutionId);
     assert.equal(sent.pricing.solutionKey, raw.solution.solutionKey);
@@ -359,7 +408,7 @@ describe('PKFare fare rules', () => {
     await provider.getFareRules(priced);
     const sent = requests.find((r) => r.path === '/json/penaltyV4')!.body;
     const raw = priced.raw as PkOfferRaw;
-    assert.ok(sent.Authentication);
+    assert.ok(sent.authentication && !sent.Authentication);
     assert.equal(sent.penalty.solutionId, raw.solution.solutionId);
     assert.equal(sent.penalty.journeys.journey_0[0].flightNum, priced.itineraries[0].segments[0].flightNumber);
     assert.equal(sent.penalty.journeys.journey_1.length, priced.itineraries[1].segments.length);
@@ -454,7 +503,7 @@ describe('PKFare bags and seats', () => {
   it('asks AncillaryPricing for bags and seats of the priced solution', async () => {
     const { requests, priced } = await setup();
     const sent = requests.find((r) => r.path === '/json/ancillaryPricingV7')!.body;
-    assert.ok(sent.Authentication);
+    assert.ok(sent.authentication && !sent.Authentication);
     assert.deepEqual(sent.pricing.ancillary, [1, 2]);
     assert.equal(sent.pricing.solutionId, (priced.raw as PkOfferRaw).solution.solutionId);
     assert.deepEqual([sent.pricing.adults, sent.pricing.children, sent.pricing.infants], ['1', '1', '0']); // as priced
@@ -503,7 +552,7 @@ describe('PKFare bags and seats', () => {
     const outbound = { airline: 'FD', departure: 'HKG', departureDate: '2024-12-15', departureTime: '14:40', arrival: 'DMK', arrivalDate: '2024-12-15', arrivalTime: '16:40', bookingCode: 'Z', flightNum: '501' };
     assert.deepEqual(sent, [
       {
-        ancillaryPassenger: { firstName: 'Mary', lastName: 'Jones', psgType: 'ADT' },
+        ancillaryPassenger: { firstName: 'Mary', lastName: 'Jones', psgType: 'ADT', sex: 'F' },
         ancillaries: {
           baggage: [
             {
@@ -619,8 +668,9 @@ describe('PKFare void and refund', () => {
       pnr: 'NLVX8J1',
       airPnr: '1NLVX8J',
       ticketNums: [
-        { ticketNum: '6476781', lastName: 'PACHECO', firstName: 'SHEENA', cardType: 'P', cardNum: '89374924', birthday: '1993-01-14', sex: 'M' },
-        { ticketNum: '6476783', lastName: 'CLAY', firstName: 'APRIL', cardType: 'P', cardNum: '793871957', birthday: '2022-11-12', sex: 'M' },
+        // pnr and airPnr also on each ticket, as in the RefundPricing example
+        { ticketNum: '6476781', lastName: 'PACHECO', firstName: 'SHEENA', cardType: 'P', cardNum: '89374924', birthday: '1993-01-14', sex: 'M', pnr: 'NLVX8J1', airPnr: '1NLVX8J' },
+        { ticketNum: '6476783', lastName: 'CLAY', firstName: 'APRIL', cardType: 'P', cardNum: '793871957', birthday: '2022-11-12', sex: 'M', pnr: 'NLVX8J1', airPnr: '1NLVX8J' },
       ],
     });
 
