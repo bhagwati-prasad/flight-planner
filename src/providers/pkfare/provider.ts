@@ -1119,8 +1119,9 @@ export class PkfareProvider implements BookingProvider {
 
   /** OrderDetail with the original order and its change, refund and void orders. */
   async #orderDetail(orderNum: string): Promise<{ data: PkOrderDetail; order: PkOrder }> {
+    // The V14 spec's path says "V14", but PKFare only answers on "v14" (its versioning table; a 404 live).
     const data =
-      (await this.#client.post<PkOrderDetail>('/json/orderDetail/V14', {
+      (await this.#client.post<PkOrderDetail>('/json/orderDetail/v14', {
         data: { orderNum, includeFields: 'passengers,journeys,solutions,ancillary', includeOrderTypes: ['O', 'C', 'R', 'V'] },
       })) ?? {};
     // V12+ wraps the order in originOrder; older examples in the docs return it directly in data.
