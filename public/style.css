@@ -49,6 +49,9 @@ section, aside {
   padding: 16px;
 }
 .flow { display: grid; gap: 16px; min-width: 0; }
+/* Wide tables scroll inside their card rather than running under the calls panel. */
+.flow > div { min-width: 0; }
+#wallet section { overflow-x: auto; }
 aside { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; }
 
 label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); }

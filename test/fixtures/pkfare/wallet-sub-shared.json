@@ -1,0 +1,26 @@
+{
+  "errorCode": "0",
+  "errorMsg": "success",
+  "data": {
+    "mainWallet": [
+      {
+        "buyerCode": "BUYER_MAIN_001",
+        "currency": "CNY",
+        "accountStatus": "VALID",
+        "availableBalance": 9999743325.65,
+        "withdrawableBalance": 9999743325.65,
+        "cashBalance": 9999743325.65,
+        "creditBalance": 0,
+        "temporaryCreditBalance": 0,
+        "depositBalance": 0
+      }
+    ],
+    "subBuyerWallets": [
+      {
+        "buyerCode": "sub_buyer_test1",
+        "status": "Valid",
+        "type": "SHARED"
+      }
+    ]
+  }
+}

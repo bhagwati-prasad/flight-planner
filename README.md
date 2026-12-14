@@ -74,6 +74,10 @@ interface BookingProvider {
   uploadDocument?(file: DocumentFile): Promise<UploadedDocument>;
   getAfterSalesStatus?(orderId: string): Promise<AfterSalesStatus>;
   downloadDocument?(fileId: string): Promise<DownloadedFile>;
+  getQueue?(queueId: string, query?: QueueQuery): Promise<QueuedBooking[]>;
+  checkPrice?(bookingId: string): Promise<PriceCheck>;
+  getWalletBalance?(): Promise<WalletBalance>;
+  markIssuedForTesting?(bookingId: string): Promise<Booking>; // sandbox only
 }
 ```
 
@@ -93,6 +97,10 @@ interface BookingProvider {
 | downloadDocument | DownloadAttachmentFile | not in the specs (501) |
 | quoteRefund | OrderDetail, then RefundPricing; CheckRefundPricing with a `quoteId` | not in the specs (501) |
 | refund | OrderDetail, then RefundRequest | not in the specs (501) |
+| getQueue | not in the docs (501) | Queue List |
+| checkPrice | OrderPricing V6 (price, extras and PNR of a held booking) | not in the specs (501) |
+| getWalletBalance | WalletBalance (main wallet and sub-buyer wallets) | not in the specs (501) |
+| markIssuedForTesting | ModifyOrderStatus (`/json/buyer/fake/modifyOrder`), then OrderDetail V14; sandbox only | not in the specs (501) |
 
 Every offer and booking keeps the provider's original payload in `raw`, so the next step sends
 exactly what the provider expects. Infants are paired with adults in order: the first infant
@@ -109,13 +117,16 @@ the provider requests made for that call, with secrets masked.
 | `GET /api/providers` | |
 | `GET /api/:provider/bookings` | No body. The bookings made or opened through this app, latest first, with their last known status |
 | `GET /api/:provider/queues/:queueId?officeId=&category=&max=` | No body. Amadeus only: the PNRs on an office queue (open one with `GET /api/amadeus/bookings/<PNR>`) |
+| `GET /api/:provider/wallet` | No body. Wallet balances: available, withdrawable, cash, credit, temporary credit, deposit |
 | `POST /api/:provider/search` | `{ legs: [{ origin, destination, date }], passengers: { adults, children, infants }, cabin?, nonStop?, maxResults? }` |
 | `POST /api/:provider/price` | `{ offerId }` |
 | `POST /api/:provider/fare-rules` | `{ offerId }`, where `offerId` comes from `/price`. Returns `{ penalties, texts }`. |
 | `POST /api/:provider/ancillaries` | `{ offerId }`, where `offerId` comes from `/price`. Returns bag and seat options; book them with `passengers[].ancillaryIds`. |
 | `POST /api/:provider/bookings` | `{ offerId, passengers: [...], contact: {...} }`, where `offerId` comes from `/price` |
 | `GET /api/:provider/bookings/:id` | |
+| `POST /api/:provider/bookings/:id/price-check` | No body. The current price of a held booking, with its extras, PNR and ticketing deadline (`PriceCheck`). Changes nothing. |
 | `POST /api/:provider/bookings/:id/ticket` | |
+| `POST /api/:provider/bookings/:id/mark-issued` | No body. **PKFare sandbox only:** marks a paid booking that is waiting for its tickets as issued, so void and refund can be tried. Returns the `Booking`. |
 | `DELETE /api/:provider/bookings/:id` | |
 | `POST /api/:provider/bookings/:id/void` | `{ passengers? }` (all when left out) |
 | `POST /api/:provider/bookings/:id/refund-quote` | `{ passengers?, segments?, type?, reason?, documentIds?, pnrCancelled? }` for a new quote, or `{ quoteId }` to check one that was not ready |
@@ -123,6 +134,18 @@ the provider requests made for that call, with secrets masked.
 | `POST /api/:provider/documents?name=passport.pdf` | The file itself, with `Content-Type: application/octet-stream` (up to 5 MB). Returns `{ id }` for `documentIds`. |
 | `GET /api/:provider/after-sales/:orderId` | No body. Status of a void or refund order (ids from `afterSales`): refund amount, reimbursement, vouchers |
 | `GET /api/:provider/documents/:fileId` | No body. Returns the file itself (a voucher, EMD or uploaded document); provider calls are in the `X-Provider-Calls` header, base64 JSON |
+
+Price check, wallet and sandbox issue:
+
+- "Check price" (on a held booking) runs PKFare's OrderPricing on its own and shows the fare, the
+  extras, the PNR and the ticketing deadline, and says so if the price changed. PKFare wants tickets
+  issued within 30 minutes of OrderPricing, so Issue ticket still runs it again first.
+- "Wallet balance" (top of the page) shows the PKFare main wallet and any sub-buyer wallets. PKFare
+  gives sub-buyer amounts without a currency, and shared sub-buyer wallets without amounts (they use
+  the main wallet). The mock has a USD 100,000 wallet that ticketing pays from.
+- "Mark issued (sandbox)" calls PKFare's ModifyOrderStatus, which only works in the sandbox and only
+  for a paid booking that is waiting for its tickets (status `ticketing`). PKFare answers B034 for any
+  other booking. The mock issues its tickets straight away, so it has no such button (501).
 
 Refund options: `passengers` and `segments` are 1-based numbers in the order the booking lists them
 (left out = all); `type` is `VOLUNTARY` (default) or `INVOLUNTARY`; `reason` is `PERSONAL` (default,

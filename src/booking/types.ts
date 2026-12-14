@@ -249,6 +249,45 @@ export interface DocumentFile {
   data: Uint8Array;
 }
 
+/** What ticketing a held booking would charge right now, as the provider confirms it. */
+export interface PriceCheck {
+  provider: string;
+  bookingId: string;
+  /** The fare, taxes and fees for every passenger. */
+  price?: Price;
+  /** Bags and seats in the booking, at their confirmed prices. */
+  extras?: BookedAncillary[];
+  pnr?: string;
+  ticketingDeadline?: string;
+  /** Issue tickets before this, or check again (PKFare allows 30 minutes). */
+  validUntil?: string;
+  raw: unknown;
+}
+
+/** One wallet of the buyer's account with the provider. */
+export interface Wallet {
+  /** The buyer code it belongs to. */
+  owner: string;
+  /** The main buyer's wallet, or a sub-buyer's. */
+  main: boolean;
+  status?: string;
+  /** For sub-buyers: SHARED uses the main wallet's money, SEPARATE has its own. */
+  sharing?: 'SHARED' | 'SEPARATE';
+  currency?: string;
+  available?: number;
+  withdrawable?: number;
+  cash?: number;
+  credit?: number;
+  temporaryCredit?: number;
+  deposit?: number;
+}
+
+export interface WalletBalance {
+  provider: string;
+  wallets: Wallet[];
+  raw: unknown;
+}
+
 /** A booking (PNR) waiting on an office queue. Open it with getBooking(pnr). */
 export interface QueuedBooking {
   pnr: string;
@@ -434,4 +473,13 @@ export interface BookingProvider {
 
   /** The bookings (PNRs) on an office queue, including ones made outside this app. */
   getQueue?(queueId: string, query?: QueueQuery): Promise<QueuedBooking[]>;
+
+  /** Confirm what issuing tickets for a held booking would charge now, before paying. */
+  checkPrice?(bookingId: string): Promise<PriceCheck>;
+
+  /** The balance of the account tickets are paid from. */
+  getWalletBalance?(): Promise<WalletBalance>;
+
+  /** Sandbox only: mark a paid booking as ticketed, since the sandbox does not issue tickets itself. */
+  markIssuedForTesting?(bookingId: string): Promise<Booking>;
 }

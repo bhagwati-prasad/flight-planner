@@ -234,6 +234,30 @@ export function createApiRouter(providers: ProviderEntry[], store: OfferStore, h
     }),
   );
 
+  router.post(
+    '/:provider/bookings/:id/price-check',
+    handle((provider, req) => {
+      if (!provider.checkPrice) throw new NotSupportedError(provider.name, 'price checks before ticketing');
+      return provider.checkPrice(String(req.params.id));
+    }),
+  );
+
+  router.post(
+    '/:provider/bookings/:id/mark-issued',
+    handle(async (provider, req) => {
+      if (!provider.markIssuedForTesting) throw new NotSupportedError(provider.name, 'marking bookings issued in a sandbox');
+      return remember(await provider.markIssuedForTesting(String(req.params.id)));
+    }),
+  );
+
+  router.get(
+    '/:provider/wallet',
+    handle((provider) => {
+      if (!provider.getWalletBalance) throw new NotSupportedError(provider.name, 'wallet balances');
+      return provider.getWalletBalance();
+    }),
+  );
+
   // The file itself is the body (Content-Type: application/octet-stream), ?name=passport.pdf
   router.post(
     '/:provider/documents',

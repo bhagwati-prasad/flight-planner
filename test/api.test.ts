@@ -574,6 +574,27 @@ describe('REST API', () => {
     assert.equal(mock.status, 501);
   });
 
+  it('checks the price of a held booking, and pays tickets from the wallet', async () => {
+    const before = (await call('GET', '/mock/wallet')).json.data.wallets[0].available;
+    const { id, total } = await mockBooking(false);
+    const check = await call('POST', `/mock/bookings/${id}/price-check`);
+    assert.equal(check.status, 200);
+    assert.deepEqual(check.json.data.price.total, total);
+    assert.match(check.json.data.validUntil, /UTC$/);
+
+    await call('POST', `/mock/bookings/${id}/ticket`);
+    const after = (await call('GET', '/mock/wallet')).json.data.wallets[0];
+    assert.equal(after.available, Math.round((before - total) * 100) / 100);
+    assert.equal(after.currency, 'USD');
+
+    const ticketed = await call('POST', `/mock/bookings/${id}/price-check`);
+    assert.equal(ticketed.json.error.code, 'INVALID_STATUS');
+    const sandbox = await call('POST', `/mock/bookings/${id}/mark-issued`);
+    assert.equal(sandbox.status, 501);
+    const amadeus = await call('GET', '/amadeus/wallet');
+    assert.equal(amadeus.status, 501);
+  });
+
   it('answers 501 for void and refund where the provider has no such API', async () => {
     for (const path of ['void', 'refund-quote', 'refund']) {
       const res = await call('POST', `/amadeus/bookings/ABC123/${path}`);
