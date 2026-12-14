@@ -98,13 +98,9 @@ export class PkfareClient {
     this.#fetch = fetchFn;
   }
 
-  /**
-   * POSTs `payload` to `path` and returns the envelope's `data`.
-   * `authField` is the name PKFare uses for the legacy credentials on that endpoint:
-   * most use "Authentication", Shopping and Ticketing use "authentication".
-   */
-  async post<T>(path: string, payload: Record<string, unknown>, authField = 'Authentication'): Promise<T> {
-    const { url, headers, body } = this.#jsonRequest(path, payload, authField);
+  /** POSTs `payload` to `path` and returns the envelope's `data`. */
+  async post<T>(path: string, payload: Record<string, unknown>): Promise<T> {
+    const { url, headers, body } = this.#jsonRequest(path, payload);
     return this.#unwrap<T>(await this.#request(url, headers, body));
   }
 
@@ -112,8 +108,8 @@ export class PkfareClient {
    * POSTs JSON and expects a file back (DownloadAttachmentFile). An error comes back as the
    * usual JSON envelope instead.
    */
-  async download(path: string, payload: Record<string, unknown>, authField = 'authentication'): Promise<{ data: Uint8Array; type: string; name?: string }> {
-    const { url, headers, body } = this.#jsonRequest(path, payload, authField);
+  async download(path: string, payload: Record<string, unknown>): Promise<{ data: Uint8Array; type: string; name?: string }> {
+    const { url, headers, body } = this.#jsonRequest(path, payload);
     headers.Accept = '*/*';
     const res = await this.#request(url, headers, body, undefined, true);
     if (res.file && res.status < 300) return { data: res.file.data, type: res.file.type, name: filenameFrom(res.file.disposition) };
@@ -135,13 +131,15 @@ export class PkfareClient {
   }
 
   /** A signed JSON request: legacy credentials in the body, or Signature V2 headers. */
-  #jsonRequest(path: string, payload: Record<string, unknown>, authField: string) {
+  #jsonRequest(path: string, payload: Record<string, unknown>) {
     const { auth, partnerId, partnerKey, keyId, secret } = this.#config;
     const url = `${this.#config.baseUrl}${path}`;
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-    // With Signature V2 the credentials go in headers and the body carries no authentication object.
+    // Always "authentication", lowercase. Many PKFare schemas say "Authentication", but every
+    // request example says "authentication", and PKFare rejects the capitalized name with P006
+    // (seen live on PrecisePricing V12). With Signature V2 the credentials go in headers instead.
     const body = JSON.stringify(
-      auth === 'legacy' ? { [authField]: { partnerId, sign: legacySign(partnerId, partnerKey!) }, ...payload } : payload,
+      auth === 'legacy' ? { authentication: { partnerId, sign: legacySign(partnerId, partnerKey!) }, ...payload } : payload,
     );
     if (auth === 'v2') Object.assign(headers, signatureV2Headers({ partnerId, keyId: keyId!, secret: secret! }, url, body));
     return { url, headers, body };

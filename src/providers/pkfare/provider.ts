@@ -678,7 +678,8 @@ function ancillariesForBooking(passengers: NumberedPassenger[]) {
         };
       });
       return {
-        ancillaryPassenger: { firstName: p.firstName, lastName: p.lastName, psgType: p.type },
+        // "sex" is not in the schema, but the request example has it.
+        ancillaryPassenger: { firstName: p.firstName, lastName: p.lastName, psgType: p.type, sex: p.gender },
         ancillaries: { ...(bags.length ? { baggage: bags } : {}), ...(seats.length ? { seat: seats } : {}) },
       };
     });
@@ -780,6 +781,8 @@ function refundFields(order: PkOrder, request: RefundRequest, api: 'pricing' | '
             ...(p?.cardNum ? { cardType: p.cardType, cardNum: p.cardNum } : {}),
             birthday: p?.birthday,
             sex: p?.sex,
+            // RefundPricing's schema has the PNRs on the segment, its example on each ticket: send both.
+            ...(api === 'pricing' ? { pnr: s.pnr, airPnr: s.airPnr } : {}),
           };
         }),
     }))
@@ -947,7 +950,6 @@ export class PkfareProvider implements BookingProvider {
           })),
         },
       },
-      'authentication',
     );
     const offers = (data?.solutions ?? []).map((solution) => toOffer(rawFor(solution, data), request.passengers));
     return request.maxResults ? offers.slice(0, request.maxResults) : offers;
@@ -1089,7 +1091,6 @@ export class PkfareProvider implements BookingProvider {
     const ticketing = await this.#client.post<{ payAmount?: number }>(
       '/json/ticketing',
       { ticketing: { orderNum, ...(pnr ? { PNR: pnr } : {}) } },
-      'authentication',
     );
     // Tickets are issued in the background; read the order to show its new status.
     try {
@@ -1137,7 +1138,6 @@ export class PkfareProvider implements BookingProvider {
     const data = await this.#client.post<{ orderNum?: string; voidOrderNum?: string }>(
       '/json/voiding/v2',
       { voidRequest: { orderNum, passengers } },
-      'authentication',
     );
     return { provider: this.name, bookingId: orderNum, type: 'VOID', orderId: data?.voidOrderNum, raw: data };
   }
