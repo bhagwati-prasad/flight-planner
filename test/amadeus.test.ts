@@ -535,3 +535,67 @@ describe('Amadeus seats', () => {
     assert.equal(created.flightOffers[0].id, 'repriced-with-seat');
   });
 });
+
+describe('Amadeus office queues and record locators', () => {
+  it('lists the PNRs on a queue, with passengers and flights', async () => {
+    // The spec's schema has lists; its example has single objects. Both are read.
+    const schemaShaped = {
+      data: [
+        {
+          type: 'pnrList',
+          id: 'QWE789-2026-12-10',
+          creation: { dateTime: '2026-12-10T08:15' },
+          travelers: [{ names: [{ firstName: 'JAMES', lastName: 'WALKER' }] }, { names: [{ firstName: 'EMILY', lastName: 'WALKER' }] }],
+          products: [
+            { airSegment: { segment: { carrierCode: 'SQ', number: '976', departure: { iataCode: 'SIN', localDateTime: '2027-01-13T09:00:00' }, arrival: { iataCode: 'BKK', localDateTime: '2027-01-13T10:25:00' } } } },
+            { airSegment: { segment: { carrierCode: 'SQ', number: '979', departure: { iataCode: 'BKK', localDateTime: '2027-01-20T11:30:00' }, arrival: { iataCode: 'SIN', localDateTime: '2027-01-20T14:55:00' } } } },
+          ],
+        },
+      ],
+    };
+    let answer: unknown = schemaShaped;
+    const { provider, requests } = providerWith([['/v1/office/queues/', () => ({ body: answer })]]);
+
+    const [queued] = await provider.getQueue('50', { officeId: 'NCE1A0950', category: 0, max: 20 });
+    assert.equal(requests[1].url, 'https://test.travel.api.amadeus.com/v1/office/queues/50?max=20&category=0&officeId=NCE1A0950');
+    assert.deepEqual({ ...queued, raw: undefined }, {
+      pnr: 'QWE789',
+      createdAt: '2026-12-10T08:15',
+      passengers: ['JAMES WALKER', 'EMILY WALKER'],
+      route: 'SIN→SIN',
+      flights: ['SQ976 SIN→BKK 2027-01-13T09:00', 'SQ979 BKK→SIN 2027-01-20T11:30'],
+      raw: undefined,
+    });
+
+    answer = fixture('amadeus/queue.json'); // the spec's example
+    const [fromExample] = await provider.getQueue('1');
+    assert.deepEqual({ ...fromExample, raw: undefined }, {
+      pnr: 'xsd123',
+      createdAt: '2018-11-19T04:54',
+      passengers: ['SHARMA'],
+      route: 'PAR→BLR',
+      flights: ['6x1234'],
+      raw: undefined,
+    });
+    assert.equal(requests.at(-1)!.url, 'https://test.travel.api.amadeus.com/v1/office/queues/1');
+  });
+
+  it('opens a booking by its record locator', async () => {
+    const { provider, requests } = providerWith([['/by-reference', () => ({ body: fixture('amadeus/order-by-reference.json') })]]);
+    const booking = await provider.getBooking('2zyval');
+    assert.equal(requests[1].url, 'https://test.travel.api.amadeus.com/v1/booking/flight-orders/by-reference?reference=2ZYVAL&originSystemCode=GDS');
+    assert.equal(booking.id, 'MlpZVkFMfFdBVFNPTnwyMDE1LTExLTAy'); // the flight-order id, for the next steps
+    assert.equal(booking.pnr, '2ZYVAL');
+  });
+
+  it('says so when no order has the record locator', async () => {
+    const { provider } = providerWith([['/by-reference', () => ({ body: { data: [] } })]]);
+    await assert.rejects(provider.getBooking('ABC123'), (err: unknown) => err instanceof ProviderError && err.code === 'NOT_FOUND');
+  });
+
+  it('still opens a long flight-order id directly', async () => {
+    const { provider, requests } = providerWith([[/flight-orders\/MlpZVkFM/, () => ({ body: fixture('amadeus/get-order.json') })]]);
+    await provider.getBooking('MlpZVkFMfFdBVFNPTnwyMDE1LTExLTAy');
+    assert.equal(requests[1].path, '/v1/booking/flight-orders/MlpZVkFMfFdBVFNPTnwyMDE1LTExLTAy');
+  });
+});

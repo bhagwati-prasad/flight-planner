@@ -827,6 +827,128 @@ async function loadProviders() {
   const firstReal = providers.find((p) => p.configured && p.name !== 'mock') ?? providers.find((p) => p.configured);
   if (firstReal) select.value = firstReal.name;
   state.provider = select.value;
+  state.providers = providers;
+  $('#booking-list-buttons').replaceChildren(
+    ...providers.map((p) => h('button', { type: 'button', class: 'secondary', onclick: () => showBookingList(p) }, `Show all ${p.label} bookings`)),
+  );
+}
+
+// ---------- booking lists ----------
+
+/** The bookings made or opened through this app for one provider (kept in the app's database). */
+async function showBookingList(provider) {
+  let rows;
+  try {
+    rows = await api('GET', `/api/${provider.name}/bookings`);
+  } catch {
+    return; // error already shown
+  }
+  const table = rows.length
+    ? h(
+        'table',
+        {},
+        h('thead', {}, h('tr', {}, ['Booking id', 'PNR', 'Passengers', 'Route', 'Departs', 'Status', 'Price', 'Last seen', ''].map((t) => h('th', {}, t)))),
+        h(
+          'tbody',
+          {},
+          rows.map((r) =>
+            h(
+              'tr',
+              {},
+              h('td', { class: 'id' }, r.bookingId),
+              h('td', {}, r.pnr ?? ''),
+              h('td', {}, r.passengers),
+              h('td', {}, r.route),
+              h('td', {}, formatTime(r.departure)),
+              h('td', {}, r.status ? h('span', { class: `badge ${r.status}` }, r.status) : '', r.providerStatus ? h('span', { class: 'muted' }, ` ${r.providerStatus}`) : ''),
+              h('td', {}, r.price ? formatMoney(r.price) : ''),
+              h('td', { class: 'muted' }, r.updatedAt.slice(0, 16).replace('T', ' ')),
+              h('td', {}, h('button', { type: 'button', class: 'link', onclick: () => openListedBooking(provider, r.bookingId) }, 'Open')),
+            ),
+          ),
+        ),
+      )
+    : h('p', { class: 'muted' }, `No ${provider.label} bookings yet. Bookings you make or open here are listed.`);
+  $('#booking-list').replaceChildren(
+    h(
+      'div',
+      { class: 'rules' },
+      h('h3', {}, `${provider.label} bookings made or opened here`, h('span', { class: 'muted' }, ` · ${rows.length}, last known status`)),
+      h('p', { class: 'muted' }, `${provider.label} has no API that lists all bookings, so this is the app's own record. Open a booking to see its live status.`),
+      table,
+      provider.name === 'amadeus' ? queueForm(provider) : null,
+      h('div', { id: 'queue-list' }),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondary', onclick: () => $('#booking-list').replaceChildren() }, 'Close list')),
+    ),
+  );
+}
+
+/** Amadeus can list the bookings on an office queue, including ones made elsewhere. */
+function queueForm(provider) {
+  const form = h(
+    'form',
+    { class: 'grid queue-form' },
+    h('label', {}, 'Queue number', h('input', { name: 'queue', required: true, inputmode: 'numeric', placeholder: '50' })),
+    h('label', {}, 'Office ID (optional)', h('input', { name: 'officeId', placeholder: 'NCE1A0950' })),
+    h('label', {}, 'Category', h('input', { name: 'category', type: 'number', min: 0, value: 0 })),
+    h('label', {}, 'Max', h('input', { name: 'max', type: 'number', min: 1, max: 250, value: 20 })),
+    h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'secondary' }, 'Show queue')),
+  );
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    showQueue(provider, new FormData(form));
+  });
+  return h('fieldset', {}, h('legend', {}, 'Bookings on an Amadeus office queue'), form);
+}
+
+async function showQueue(provider, f) {
+  const params = new URLSearchParams();
+  for (const key of ['officeId', 'category', 'max']) if (String(f.get(key) ?? '').trim()) params.set(key, String(f.get(key)).trim());
+  let queued;
+  try {
+    queued = await api('GET', `/api/${provider.name}/queues/${encodeURIComponent(String(f.get('queue')).trim())}?${params}`);
+  } catch {
+    return; // error already shown
+  }
+  $('#queue-list').replaceChildren(
+    queued.length
+      ? h(
+          'table',
+          {},
+          h('thead', {}, h('tr', {}, ['PNR', 'Created', 'Passengers', 'Route', 'Flights', ''].map((t) => h('th', {}, t)))),
+          h(
+            'tbody',
+            {},
+            queued.map((q) =>
+              h(
+                'tr',
+                {},
+                h('td', {}, q.pnr),
+                h('td', {}, q.createdAt ?? ''),
+                h('td', {}, q.passengers.join(', ')),
+                h('td', {}, q.route ?? ''),
+                h('td', {}, q.flights.join(', ')),
+                h('td', {}, h('button', { type: 'button', class: 'link', onclick: () => openListedBooking(provider, q.pnr) }, 'Open')),
+              ),
+            ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'No bookings on that queue.'),
+  );
+}
+
+/** Switches to the booking's provider and reads the booking live. */
+function openListedBooking(provider, bookingId) {
+  if (!provider.configured) {
+    showError({ code: 'PROVIDER_NOT_CONFIGURED', message: `${provider.label} is not configured. Set ${provider.missing.join(', ')} in .env` });
+    return;
+  }
+  if (state.provider !== provider.name) {
+    $('#provider').value = provider.name;
+    state.provider = provider.name;
+    resetFlow();
+  }
+  loadBooking(bookingId).then(() => $('#booking').scrollIntoView({ behavior: 'smooth' }));
 }
 
 function resetFlow() {

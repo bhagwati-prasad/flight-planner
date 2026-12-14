@@ -4,7 +4,8 @@
 
 import express, { Router, type Request, type Response } from 'express';
 import { AppError, NotConfiguredError, NotFoundError, NotSupportedError, ValidationError } from '../booking/errors.ts';
-import type { BookingProvider, DownloadedFile, Offer, PricedOffer, Price } from '../booking/types.ts';
+import type { Booking, BookingProvider, DownloadedFile, Offer, PricedOffer, Price } from '../booking/types.ts';
+import type { BookingHistory } from '../db/booking-history.ts';
 import { callLog, type ProviderCall } from '../http.ts';
 import type { ProviderEntry } from '../providers/index.ts';
 import { OfferStore } from './offer-store.ts';
@@ -12,6 +13,7 @@ import {
   parseBookingDetails,
   parseDocumentFile,
   parseOfferId,
+  parseQueueQuery,
   parseRefundRequest,
   parseSearchRequest,
   parseVoidRequest,
@@ -43,7 +45,7 @@ function isPriced(offer: Offer): offer is PricedOffer {
 
 type Handler = (provider: BookingProvider, req: Request) => Promise<unknown>;
 
-export function createApiRouter(providers: ProviderEntry[], store = new OfferStore()): Router {
+export function createApiRouter(providers: ProviderEntry[], store: OfferStore, history: BookingHistory): Router {
   const router = Router();
   const byName = new Map(providers.map((entry) => [entry.name, entry]));
 
@@ -103,6 +105,26 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
     return offer;
   };
 
+  /** Records a booking in the history. A database problem is logged, never fails the booking call. */
+  const remember = <T extends Booking>(booking: T): T => {
+    try {
+      history.save(booking);
+    } catch (err) {
+      console.error('Could not record booking in the history:', err);
+    }
+    return booking;
+  };
+
+  // Bookings made or opened through this app. Works without the provider's credentials.
+  router.get('/:provider/bookings', (req, res) => {
+    const name = String(req.params.provider);
+    if (!byName.has(name)) {
+      sendError(res, new NotFoundError('UNKNOWN_PROVIDER', `Unknown provider "${name}". Use one of: ${[...byName.keys()].join(', ')}`));
+      return;
+    }
+    res.json({ data: history.list(name), calls: [] });
+  });
+
   router.get('/providers', (_req, res) => {
     const data = providers.map(({ name, label, provider, missing }) => ({ name, label, configured: !!provider, missing }));
     res.json({ data });
@@ -149,18 +171,18 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
     handle(async (provider, req) => {
       const offer = findPricedOffer(provider, parseOfferId(req.body), 'book');
       const { passengers, contact } = parseBookingDetails(req.body, offer, store.getAncillaries(offer.id));
-      return provider.book({ offer, passengers, contact });
+      return remember(await provider.book({ offer, passengers, contact }));
     }),
   );
 
   router.get(
     '/:provider/bookings/:id',
-    handle((provider, req) => provider.getBooking(String(req.params.id))),
+    handle(async (provider, req) => remember(await provider.getBooking(String(req.params.id)))),
   );
 
   router.post(
     '/:provider/bookings/:id/ticket',
-    handle((provider, req) => provider.issueTicket(String(req.params.id))),
+    handle(async (provider, req) => remember(await provider.issueTicket(String(req.params.id)))),
   );
 
   router.post(
@@ -203,6 +225,15 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
     }),
   );
 
+  router.get(
+    '/:provider/queues/:queueId',
+    handle((provider, req) => {
+      if (!provider.getQueue) throw new NotSupportedError(provider.name, 'office queues');
+      const queueId = String(req.params.queueId);
+      return provider.getQueue(queueId, parseQueueQuery(queueId, req.query));
+    }),
+  );
+
   // The file itself is the body (Content-Type: application/octet-stream), ?name=passport.pdf
   router.post(
     '/:provider/documents',
@@ -215,7 +246,15 @@ export function createApiRouter(providers: ProviderEntry[], store = new OfferSto
 
   router.delete(
     '/:provider/bookings/:id',
-    handle((provider, req) => provider.cancel(String(req.params.id))),
+    handle(async (provider, req) => {
+      const result = await provider.cancel(String(req.params.id));
+      try {
+        history.setStatus(provider.name, result.id, 'cancelled');
+      } catch (err) {
+        console.error('Could not record the cancellation in the history:', err);
+      }
+      return result;
+    }),
   );
 
   return router;

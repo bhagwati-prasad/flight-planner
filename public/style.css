@@ -121,3 +121,5 @@ td.allowed.depends { color: var(--warn); font-weight: 600; }
 .rules fieldset { margin: 0; display: grid; gap: 6px; align-content: start; }
 button.link { background: none; border: none; padding: 0 4px; color: var(--accent); text-decoration: underline; }
 .document { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+td.id { font-variant-numeric: tabular-nums; word-break: break-all; }
+.queue-form { margin-top: 0; }

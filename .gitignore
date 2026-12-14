@@ -1,3 +1,7 @@
 node_modules/
 .env
 *.log
+# SQLite's temporary files (the database itself, data/flight-planner.db, is committed)
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
