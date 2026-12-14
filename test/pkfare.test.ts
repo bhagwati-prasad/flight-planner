@@ -130,7 +130,7 @@ describe('PKFare client', () => {
       ['preciseBooking_V8', () => ({ body: fixture('pkfare/booking.json') })],
       ['orderPricingV6', () => ({ body: fixture('pkfare/order-pricing.json') })],
       ['/json/ticketing', () => ({ body: fixture('pkfare/ticketing.json') })],
-      ['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-infant.json') })],
+      ['orderDetail/v14', () => ({ body: fixture('pkfare/order-detail-infant.json') })],
       ['/json/cancel', () => ({ body: fixture('pkfare/cancel.json') })],
       ['/json/voiding/v2', () => ({ body: fixture('pkfare/void.json') })],
       ['/json/refundPricing/generate', () => ({ body: fixture('pkfare/refund-pricing.json') })],
@@ -161,7 +161,25 @@ describe('PKFare client', () => {
     await provider.getAfterSalesStatus('1');
     await provider.downloadDocument('f');
 
-    assert.equal(new Set(requests.map((r) => r.path)).size, 16);
+    // The exact paths: PKFare's are case-sensitive, and the V14 spec has orderDetail/V14 where only v14 works.
+    assert.deepEqual([...new Set(requests.map((r) => r.path))].sort(), [
+      '/json/ancillaryPricingV7',
+      '/json/cancel',
+      '/json/downloadAttachmentFile',
+      '/json/orderDetail/v14',
+      '/json/orderPricingV6',
+      '/json/penaltyV4',
+      '/json/preciseBooking_V8',
+      '/json/precisePricing_V12',
+      '/json/refund-api/checkRefund',
+      '/json/refund-api/refundRequest',
+      '/json/refundPricing/check',
+      '/json/refundPricing/generate',
+      '/json/refundReimburse/check',
+      '/json/shoppingV10',
+      '/json/ticketing',
+      '/json/voiding/v2',
+    ]);
     for (const req of requests) {
       assert.deepEqual(Object.keys(req.body.authentication ?? {}), ['partnerId', 'sign'], req.path);
       assert.equal(req.body.Authentication, undefined, req.path);
@@ -334,13 +352,13 @@ describe('PKFare booking flow', () => {
     const { provider, requests } = providerWith([
       ['orderPricingV6', () => ({ body: fixture('pkfare/order-pricing.json') })],
       ['/json/ticketing', () => ({ body: fixture('pkfare/ticketing.json') })],
-      ['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail.json') })],
+      ['orderDetail/v14', () => ({ body: fixture('pkfare/order-detail.json') })],
     ]);
     const booking = await provider.issueTicket('9169953203701');
 
     assert.deepEqual(
       requests.map((r) => r.path),
-      ['/json/orderPricingV6', '/json/ticketing', '/json/orderDetail/V14'],
+      ['/json/orderPricingV6', '/json/ticketing', '/json/orderDetail/v14'],
     );
     assert.deepEqual(requests[0].body.orderPricing, { orderNum: '9169953203701' });
     assert.deepEqual(requests[1].body.ticketing, { orderNum: '9169953203701', PNR: 'A8GS1Q' });
@@ -350,7 +368,7 @@ describe('PKFare booking flow', () => {
   });
 
   it('getBooking reads originOrder (V14) and maps status, passengers and journeys', async () => {
-    const { provider, requests } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail.json') })]]);
+    const { provider, requests } = providerWith([['orderDetail/v14', () => ({ body: fixture('pkfare/order-detail.json') })]]);
     const booking = await provider.getBooking('917863582953977101');
 
     assert.deepEqual(requests[0].body.data, {
@@ -370,8 +388,23 @@ describe('PKFare booking flow', () => {
     assert.equal(booking.ticketingDeadline, '2026-08-10 12:38:00');
   });
 
+  it('getBooking copes with missing or oddly typed fields in a live order', async () => {
+    const order = fixture('pkfare/order-detail.json');
+    const o = order.data.originOrder;
+    o.passengers[0].ticketNum = 6476781; // a number, not text
+    o.journeys[0].segments = null;
+    o.journeys[1].segments[0].departureTime = null;
+    o.solutions = null;
+    const { provider } = providerWith([['orderDetail/v14', () => ({ body: order })]]);
+    const booking = await provider.getBooking('917863582953977101');
+    assert.deepEqual(booking.passengers[0].ticketNumbers, ['6476781']);
+    assert.deepEqual(booking.itineraries[0].segments, []);
+    assert.equal(booking.itineraries[1].segments[0].departure, '2027-07-10');
+    assert.equal(booking.price, undefined);
+  });
+
   it('getBooking also reads the older flat shape, with infants and ticket numbers', async () => {
-    const { provider } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-infant.json') })]]);
+    const { provider } = providerWith([['orderDetail/v14', () => ({ body: fixture('pkfare/order-detail-infant.json') })]]);
     const booking = await provider.getBooking('916711515478196501');
     assert.equal(booking.status, 'ticketed');
     assert.deepEqual(
@@ -605,7 +638,7 @@ describe('PKFare bags and seats', () => {
   });
 
   it('reads booked bags and seats from OrderDetail', async () => {
-    const { provider } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-ancillaries.json') })]]);
+    const { provider } = providerWith([['orderDetail/v14', () => ({ body: fixture('pkfare/order-detail-ancillaries.json') })]]);
     const booking = await provider.getBooking('917070354395357001');
     assert.deepEqual(booking.ancillaries, [
       { passenger: 'SHASHA XIA', type: 'BAG', description: 'Cabin bag 30KG, 1 piece', segments: [1], price: { amount: 40, currency: 'CNY' }, status: 'ISSED' },
@@ -617,10 +650,10 @@ describe('PKFare bags and seats', () => {
 
 describe('PKFare void and refund', () => {
   // OrderDetail (older flat shape) for an issued order: 3 passengers, 2 ticketed segments.
-  const detail = ['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-infant.json') })] as const;
+  const detail = ['orderDetail/v14', () => ({ body: fixture('pkfare/order-detail-infant.json') })] as const;
 
   it('lists change, refund and void orders with the booking', async () => {
-    const { provider } = providerWith([['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-after-sales.json') })]]);
+    const { provider } = providerWith([['orderDetail/v14', () => ({ body: fixture('pkfare/order-detail-after-sales.json') })]]);
     const booking = await provider.getBooking('917628263564844901');
     assert.equal(booking.status, 'ticketed');
     assert.deepEqual(booking.afterSales, [
@@ -693,7 +726,7 @@ describe('PKFare void and refund', () => {
     const { provider, requests } = providerWith([['/json/refundPricing/check', () => ({ body: fixture('pkfare/refund-pricing-check.json') })]]);
     const quote = await provider.quoteRefund('917141251521581901', { quoteId: '17142189997610810' });
     assert.deepEqual(requests[0].body.data, { refundPricingId: '17142189997610810' });
-    assert.equal(requests.some((r) => r.path === '/json/orderDetail/V14'), false);
+    assert.equal(requests.some((r) => r.path === '/json/orderDetail/v14'), false);
     assert.deepEqual([quote.ready, quote.status, quote.refundAmount], [false, 'refund pricing', undefined]);
   });
 
@@ -718,7 +751,7 @@ describe('PKFare void and refund', () => {
   it('refuses to refund an order without ticketed segments', async () => {
     const order = fixture('pkfare/order-detail-infant.json');
     order.data.pnrList = [];
-    const { provider, requests } = providerWith([['orderDetail/V14', () => ({ body: order })]]);
+    const { provider, requests } = providerWith([['orderDetail/v14', () => ({ body: order })]]);
     await assert.rejects(provider.refund('916711515478196501'), (err: unknown) => err instanceof ProviderError && err.code === 'NO_TICKETS');
     assert.equal(requests.length, 1); // nothing sent after OrderDetail
   });
@@ -726,7 +759,7 @@ describe('PKFare void and refund', () => {
 
 describe('PKFare partial and involuntary refunds, documents', () => {
   // One segment (AC211 YYC-YVR); adult 1 and infant 3 on PNR NLVX8J1, child 2 on NLVX8J2.
-  const detail = ['orderDetail/V14', () => ({ body: fixture('pkfare/order-detail-infant.json') })] as const;
+  const detail = ['orderDetail/v14', () => ({ body: fixture('pkfare/order-detail-infant.json') })] as const;
 
   it('quotes an involuntary refund for some passengers, with documents', async () => {
     const { provider, requests } = providerWith([[...detail], ['/json/refundPricing/generate', () => ({ body: fixture('pkfare/refund-pricing.json') })]]);
@@ -788,7 +821,7 @@ describe('PKFare partial and involuntary refunds, documents', () => {
       return true;
     });
     await assert.rejects(provider.refund('916711515478196501', { segments: [2] }), /segment 2 does not exist: the booking has 1/);
-    assert.ok(requests.every((r) => r.path === '/json/orderDetail/V14'));
+    assert.ok(requests.every((r) => r.path === '/json/orderDetail/v14'));
   });
 
   it('voids only the chosen passengers', async () => {

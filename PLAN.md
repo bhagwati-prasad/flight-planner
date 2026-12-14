@@ -116,7 +116,7 @@ Acceptance criteria:
 | FP-16 | Ticket: OrderPricing V6, then Ticketing, then OrderDetail to return the new state. | 3 | Done |
 | FP-17 | Get booking: OrderDetail V14, with order status mapped to normalized status. | 2 | Done |
 | FP-18 | Cancel: CancelOrder. | 1 | Done |
-| FP-19 | Run the full flow in the PKFare sandbox (recommended test airlines: AK, UO, TG) and fix any mapping problems. First run: search worked, pricing failed with P006 because the request sent `Authentication`; fixed (see below). | 3 | In progress (you are testing) |
+| FP-19 | Run the full flow in the PKFare sandbox (recommended test airlines: AK, UO, TG) and fix any mapping problems. First run: search worked, pricing failed with P006 because the request sent `Authentication`; fixed (see below), and pricing now works live. Fetching a booking then failed with HTTP 404 (wrong case in the OrderDetail path); fixed, to be retried. Still to try live: fare rules, bags and seats, booking, ticketing, order details, cancel, void and refund. | 3 | In progress (you are testing) |
 
 Acceptance criteria:
 - Any response with `errorCode` other than `"0"` becomes a provider error with that code and message.
@@ -126,6 +126,7 @@ Acceptance criteria:
 
 Live findings (FP-19):
 - PKFare wants `authentication` (lowercase) on every request. Many schemas say `Authentication`, but every request example says `authentication`, and the capitalized name was answered with P006 "Invalid parameter" on PrecisePricing V12 (search, which already used lowercase, worked). All requests now send lowercase; a test checks all 16 endpoints.
+- OrderDetail answered HTTP 404 on `/json/orderDetail/V14`: the V14 spec's path has a capital V, but its versioning table (and every older version) says `/json/orderDetail/v14`, and PKFare's paths are case-sensitive. Fixed; the other 15 paths were checked against their docs and a test pins all 16. (The older doc pages list the refund, void and file APIs without `/json`; those are the form-encoded `param=` versions, so the `/json` paths are the right ones for JSON.)
 - After that, every request was compared with its documented example. Two more changes, to match the examples where they add to the schema: RefundPricing sends `pnr`/`airPnr` on each ticket as well as on the segment, and PreciseBooking sends `sex` in `ancillaryPassenger`. Other differences are optional fields, or numbers sent where examples use strings (search proves PKFare accepts either).
 
 ### FP-E5: Amadeus provider (Done; not yet tested against the live test environment)
