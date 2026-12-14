@@ -355,6 +355,37 @@ describe('PKFare booking flow', () => {
     assert.equal(booking.passengers.length, 2);
   });
 
+  it('book sends a contact address as one line, with the postcode on its own', async () => {
+    const { provider, requests } = providerWith([
+      ['precisePricing_V12', () => ({ body: fixture('pkfare/pricing-roundtrip.json') })],
+      ['preciseBooking_V8', () => ({ body: fixture('pkfare/booking.json') })],
+    ]);
+    const search = await providerWith([['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })]]).provider.search(
+      roundTrip,
+    );
+    const priced = await provider.price(search[0]);
+    await provider.book({
+      offer: { ...priced, passengers: { adults: 1, children: 0, infants: 0 } },
+      passengers: [{ type: 'ADT', firstName: 'James', lastName: 'Walker', gender: 'M', dateOfBirth: '1990-01-01', nationality: 'SG' }],
+      contact: {
+        firstName: 'James',
+        lastName: 'Walker',
+        email: 'james@example.com',
+        phoneCountryCode: '65',
+        phone: '91234567',
+        address: { lines: ['1 Raffles Place', '#20-01'], cityName: 'Singapore', postalCode: '048616', countryCode: 'SG' },
+      },
+    });
+    assert.deepEqual(requests[1].body.booking.contact, {
+      name: 'JamesWalker',
+      email: 'james@example.com',
+      telCode: '65',
+      mobile: '91234567',
+      address: '1 Raffles Place, #20-01, Singapore, SG',
+      postcode: '048616',
+    });
+  });
+
   it('issueTicket runs OrderPricing, then Ticketing with the PNR, then reads the order', async () => {
     const { provider, requests } = providerWith([
       ['orderPricingV6', () => ({ body: fixture('pkfare/order-pricing.json') })],

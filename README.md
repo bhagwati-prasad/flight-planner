@@ -122,7 +122,7 @@ the provider requests made for that call, with secrets masked.
 | `POST /api/:provider/price` | `{ offerId }` |
 | `POST /api/:provider/fare-rules` | `{ offerId }`, where `offerId` comes from `/price`. Returns `{ penalties, texts }`. |
 | `POST /api/:provider/ancillaries` | `{ offerId }`, where `offerId` comes from `/price`. Returns bag and seat options; book them with `passengers[].ancillaryIds`. |
-| `POST /api/:provider/bookings` | `{ offerId, passengers: [...], contact: {...} }`, where `offerId` comes from `/price` |
+| `POST /api/:provider/bookings` | `{ offerId, passengers: [...], contact: {...} }`, where `offerId` comes from `/price`. `contact.address` (`{ lines, cityName, postalCode?, countryCode }`) is **required for Amadeus** and optional elsewhere. |
 | `GET /api/:provider/bookings/:id` | |
 | `POST /api/:provider/bookings/:id/price-check` | No body. The current price of a held booking, with its extras, PNR and ticketing deadline (`PriceCheck`). Changes nothing. |
 | `POST /api/:provider/bookings/:id/ticket` | |

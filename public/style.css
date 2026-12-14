@@ -63,6 +63,8 @@ input, select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 
 .inline input { flex: 1; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .grid .actions { margin-top: 0; }
+.grid .wide { grid-column: span 2; }
+.tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: #fff3d6; color: var(--warn); vertical-align: 1px; }
 
 button {
   padding: 7px 14px;

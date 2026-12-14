@@ -834,6 +834,7 @@ async function loadProviders() {
   if (firstReal) select.value = firstReal.name;
   state.provider = select.value;
   state.providers = providers;
+  syncAddressRequired();
   $('#booking-list-buttons').replaceChildren(
     ...providers.map((p) => h('button', { type: 'button', class: 'secondary', onclick: () => showBookingList(p) }, `Show all ${p.label} bookings`)),
   );
@@ -957,7 +958,15 @@ function openListedBooking(provider, bookingId) {
   loadBooking(bookingId).then(() => $('#booking').scrollIntoView({ behavior: 'smooth' }));
 }
 
+/** Amadeus orders need the contact's address; the other providers send it only when it is given. */
+function syncAddressRequired() {
+  const required = state.provider === 'amadeus';
+  const form = $('#book-form');
+  for (const name of ['addressLine1', 'cityName', 'countryCode']) form.elements[name].required = required;
+}
+
 function resetFlow() {
+  syncAddressRequired();
   state.priced = null;
   state.extras = null;
   state.booking = null;
@@ -1028,6 +1037,9 @@ async function book(event) {
     phoneCountryCode: f.get('phoneCountryCode'),
     phone: f.get('phone'),
   };
+  const lines = [f.get('addressLine1'), f.get('addressLine2')].map((line) => line.trim()).filter(Boolean);
+  const address = { lines, cityName: f.get('cityName').trim(), postalCode: f.get('postalCode').trim(), countryCode: f.get('countryCode').trim() };
+  if (lines.length || address.cityName || address.postalCode || address.countryCode) contact.address = address;
   try {
     renderBooking(await api('POST', providerPath('/bookings'), { offerId: state.priced.id, passengers, contact }));
     $('#booking').scrollIntoView({ behavior: 'smooth' });
@@ -1237,6 +1249,10 @@ function fillTestData() {
   set('email', 'james.walker@example.com');
   set('phoneCountryCode', '65');
   set('phone', '91234567');
+  set('addressLine1', '1 Raffles Place');
+  set('cityName', 'Singapore');
+  set('postalCode', '048616');
+  set('countryCode', 'SG');
 }
 
 // ---------- start ----------

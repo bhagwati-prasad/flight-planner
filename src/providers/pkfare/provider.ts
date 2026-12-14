@@ -1102,6 +1102,13 @@ export class PkfareProvider implements BookingProvider {
         email: contact.email,
         telCode: contact.phoneCountryCode,
         mobile: contact.phone,
+        // Optional for PKFare: one line of text, and the postcode on its own.
+        ...(contact.address
+          ? withoutEmpty({
+              address: [...contact.address.lines, contact.address.cityName, contact.address.countryCode].join(', '),
+              postcode: contact.address.postalCode,
+            })
+          : {}),
       },
       ...(ancillary.length ? { ancillary } : {}),
     };

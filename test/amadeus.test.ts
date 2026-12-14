@@ -183,7 +183,14 @@ describe('Amadeus booking flow', () => {
     const booking = await provider.book({
       offer,
       passengers,
-      contact: { firstName: 'Stephane', lastName: 'Martin', email: 'stephane@example.com', phoneCountryCode: '33', phone: '612345678' },
+      contact: {
+        firstName: 'Stephane',
+        lastName: 'Martin',
+        email: 'stephane@example.com',
+        phoneCountryCode: '33',
+        phone: '612345678',
+        address: { lines: ['Calle Prado, 16'], cityName: 'Madrid', postalCode: '28014', countryCode: 'ES' },
+      },
     });
 
     const sent = requests[1].body.data;
@@ -203,6 +210,8 @@ describe('Amadeus booking flow', () => {
     assert.equal(sent.travelers[1].documents, undefined);
     assert.deepEqual(sent.travelers[0].contact.phones, [{ deviceType: 'MOBILE', countryCallingCode: '33', number: '612345678' }]);
     assert.equal(sent.contacts[0].emailAddress, 'stephane@example.com');
+    // Without it the live API answers 32171 "MANDATORY DATA MISSING: address needed".
+    assert.deepEqual(sent.contacts[0].address, { lines: ['Calle Prado, 16'], cityName: 'Madrid', postalCode: '28014', countryCode: 'ES' });
 
     assert.equal(booking.id, 'MlpZVkFMfFdBVFNPTnwyMDE1LTExLTAy');
     assert.equal(booking.pnr, '2ZYVAL');
