@@ -12,6 +12,9 @@
 //   refund       -> OrderDetail, then RefundRequest
 //   uploadDocument -> UploadAttachmentFile (multipart/form-data)
 //   getAfterSalesStatus -> CheckRefund and CheckReimbursed
+//   checkPrice   -> OrderPricing V6 (also run by issueTicket)
+//   getWalletBalance -> WalletBalance
+//   markIssuedForTesting -> ModifyOrderStatus (sandbox only)
 //   downloadDocument -> DownloadAttachmentFile
 // API docs: docs/pkfare/API Docs/API Reference/Air ticket booking APIs/
 
@@ -39,6 +42,7 @@ import type {
   PenaltyRule,
   Price,
   PricedOffer,
+  PriceCheck,
   RefundQuote,
   RefundReason,
   RefundRequest,
@@ -47,6 +51,8 @@ import type {
   UploadedDocument,
   VoidRequest,
   Voucher,
+  Wallet,
+  WalletBalance,
 } from '../../booking/types.ts';
 import type { PkfareClient } from './client.ts';
 
@@ -176,6 +182,8 @@ interface PkBaggage {
   description?: string;
   ancillaryJourneys?: PkAncillarySegment[];
   segments?: PkAncillarySegment[];
+  /** OrderPricing names the bag's flights "journeys". */
+  journeys?: PkAncillarySegment[];
 }
 
 interface PkSeat {
@@ -190,7 +198,8 @@ interface PkSeat {
   seatPrice: number | string;
   characteristics?: string[];
   ancillarySegment?: PkAncillarySegment;
-  segment?: PkAncillarySegment;
+  /** OrderDetail has one segment here, OrderPricing a list. */
+  segment?: PkAncillarySegment | PkAncillarySegment[];
 }
 
 /** One item of the AncillaryPricing response: bags for a journey, or seat maps for its segments. */
@@ -690,14 +699,15 @@ function bookedBag(b: PkBaggage, passenger: string, trip: Segment[], status?: st
     passenger,
     type: 'BAG',
     description: bagDescription(b),
-    segments: positionsOf(trip, b.ancillaryJourneys ?? b.segments),
+    segments: positionsOf(trip, b.ancillaryJourneys ?? b.segments ?? b.journeys),
     price: { amount: Number(b.baggagePrice), currency: b.baggageCurrency },
     ...(status ? { status } : {}),
   };
 }
 
 function bookedSeat(seat: PkSeat, passenger: string, trip: Segment[], status?: string): BookedAncillary {
-  const position = positionOf(trip, seat.ancillarySegment ?? seat.segment);
+  const segment = seat.ancillarySegment ?? seat.segment;
+  const position = positionOf(trip, Array.isArray(segment) ? segment[0] : segment);
   return {
     passenger,
     type: 'SEAT',
@@ -868,6 +878,45 @@ const FILE_EXTENSIONS: Record<string, string> = {
   'image/gif': '.gif',
   'text/plain': '.txt',
 };
+
+/** Bags and seats per passenger (PreciseBooking, OrderPricing) -> booked extras. */
+function bookedExtras(list: PkPassengerAncillaries[] | undefined, trip: Segment[]): BookedAncillary[] {
+  return (list ?? []).flatMap((a) => {
+    const name = `${a.firstName} ${a.lastName}`;
+    return [
+      ...(a.ancillaries?.baggage ?? []).map((b) => bookedBag(b, name, trip)),
+      ...(a.ancillaries?.seat ?? []).map((seat) => bookedSeat(seat, name, trip)),
+    ];
+  });
+}
+
+interface PkOrderPricingData {
+  pricingResult?: PkFlightData & { ancillary?: PkPassengerAncillaries[] };
+  orderResult?: { orderNum?: string; pnr?: string };
+}
+
+interface PkWalletData {
+  mainWallet?: Array<{
+    buyerCode: string;
+    currency?: string;
+    accountStatus?: string;
+    availableBalance?: number;
+    withdrawableBalance?: number;
+    cashBalance?: number;
+    creditBalance?: number;
+    temporaryCreditBalance?: number;
+    depositBalance?: number;
+  }>;
+  subBuyerWallets?: Array<{
+    buyerCode: string;
+    status?: string;
+    type?: string;
+    creditBalance?: number;
+    cashBalance?: number;
+    availableBalance?: number;
+    withdrawableBalance?: number;
+  }>;
+}
 
 function orderToBooking(order: PkOrder, raw: unknown): Booking {
   // Live orders can leave out or null what the docs show as always there, so read defensively.
@@ -1062,13 +1111,7 @@ export class PkfareProvider implements BookingProvider {
     >('/json/preciseBooking_V8', { booking });
     const booked = data.solution ? toOffer(rawFor(data.solution, data), offer.passengers) : offer;
     const trip = booked.itineraries.flatMap((it) => it.segments);
-    const ancillaries = (data.ancillary ?? []).flatMap((a) => {
-      const name = `${a.firstName} ${a.lastName}`;
-      return [
-        ...(a.ancillaries?.baggage ?? []).map((b) => bookedBag(b, name, trip)),
-        ...(a.ancillaries?.seat ?? []).map((seat) => bookedSeat(seat, name, trip)),
-      ];
-    });
+    const ancillaries = bookedExtras(data.ancillary, trip);
     return {
       provider: this.name,
       id: data.orderNum,
@@ -1107,6 +1150,84 @@ export class PkfareProvider implements BookingProvider {
         itineraries: [],
         raw: { orderPricing, ticketing },
       };
+    }
+  }
+
+  async checkPrice(orderNum: string): Promise<PriceCheck> {
+    // The same OrderPricing that issueTicket runs first: PKFare wants tickets issued within
+    // 30 minutes of it, so issueTicket checks again rather than relying on this one.
+    const data = await this.#client.post<PkOrderPricingData>('/json/orderPricingV6', { orderPricing: { orderNum } });
+    const result = data?.pricingResult;
+    const priced = result?.solution ? toOffer(rawFor(result.solution, result), countsOf(result.solution)) : undefined;
+    const extras = bookedExtras(result?.ancillary, priced?.itineraries.flatMap((it) => it.segments) ?? []);
+    return {
+      provider: this.name,
+      // The id asked for, so the answer matches the booking it was asked about.
+      bookingId: orderNum,
+      price: priced?.price,
+      ...(extras.length ? { extras } : {}),
+      pnr: data?.orderResult?.pnr,
+      ticketingDeadline: priced?.lastTicketingDate,
+      validUntil: `${new Date(Date.now() + 30 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+      raw: data,
+    };
+  }
+
+  async getWalletBalance(): Promise<WalletBalance> {
+    const data = await this.#client.post<PkWalletData>('/json/walletBalance', {});
+    const wallets: Wallet[] = [
+      ...(data?.mainWallet ?? []).map((w) =>
+        withoutEmpty({
+          owner: w.buyerCode,
+          main: true,
+          status: w.accountStatus,
+          currency: w.currency,
+          available: w.availableBalance,
+          withdrawable: w.withdrawableBalance,
+          cash: w.cashBalance,
+          credit: w.creditBalance,
+          temporaryCredit: w.temporaryCreditBalance,
+          deposit: w.depositBalance,
+        }) as Wallet,
+      ),
+      // Sub-buyer wallets have no currency of their own in the answer; SHARED ones have no balances.
+      ...(data?.subBuyerWallets ?? []).map((w) =>
+        withoutEmpty({
+          owner: w.buyerCode,
+          main: false,
+          status: w.status?.toUpperCase(),
+          sharing: (w.type?.toUpperCase() as Wallet['sharing']) || undefined,
+          available: w.availableBalance,
+          withdrawable: w.withdrawableBalance,
+          cash: w.cashBalance,
+          credit: w.creditBalance,
+        }) as Wallet,
+      ),
+    ];
+    return { provider: this.name, wallets, raw: data };
+  }
+
+  async markIssuedForTesting(orderNum: string): Promise<Booking> {
+    // ModifyOrderStatus: sandbox only, for a paid order waiting for its tickets.
+    let modified: unknown;
+    try {
+      modified = await this.#client.post<unknown>('/json/buyer/fake/modifyOrder', { fakeModifyOrder: { orderNum } });
+    } catch (err) {
+      if (err instanceof ProviderError && err.code === 'B034') {
+        throw new ProviderError(
+          this.name,
+          'B034',
+          'Order status is invalid. Only a paid order waiting for its tickets can be marked issued, and only in the sandbox.',
+          err.details,
+        );
+      }
+      throw err;
+    }
+    try {
+      const booking = await this.getBooking(orderNum);
+      return { ...booking, raw: { modifyOrder: modified ?? null, orderDetail: booking.raw } };
+    } catch {
+      return { provider: this.name, id: orderNum, status: 'ticketed', providerStatus: 'ISSED', passengers: [], itineraries: [], raw: { modifyOrder: modified ?? null } };
     }
   }
 

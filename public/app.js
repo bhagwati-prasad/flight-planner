@@ -18,6 +18,8 @@ const state = {
   afterSalesForm: null,
   /** The last status check of a void or refund order of the booking on screen. */
   afterSalesStatus: null,
+  /** The last price check of the booking on screen. */
+  priceCheck: null,
 };
 
 // ---------- small helpers ----------
@@ -756,6 +758,7 @@ function renderBooking(booking) {
     state.afterSalesResult = null;
     state.afterSalesForm = newAfterSalesForm(booking);
     state.afterSalesStatus = null;
+    state.priceCheck = null;
   }
   state.booking = booking;
   // Each action only where it makes sense: pay for a held booking, cancel an unpaid one,
@@ -801,12 +804,15 @@ function renderBooking(booking) {
       'div',
       { class: 'actions' },
       h('button', { type: 'button', class: 'secondary', onclick: () => loadBooking(booking.id) }, 'Refresh'),
+      h('button', { type: 'button', class: 'secondary', onclick: checkPrice, disabled: !isHeld }, 'Check price'),
       h('button', { type: 'button', onclick: issueTicket, disabled: !isHeld }, 'Issue ticket'),
+      h('button', { type: 'button', class: 'secondary', onclick: markIssued, disabled: booking.status !== 'ticketing' }, 'Mark issued (sandbox)'),
       h('button', { type: 'button', class: 'danger', onclick: cancelBooking, disabled: !isUnpaid }, 'Cancel booking'),
       h('button', { type: 'button', class: 'danger', onclick: voidTickets, disabled: !isTicketed }, 'Void tickets'),
       h('button', { type: 'button', class: 'secondary', onclick: () => quoteRefund(), disabled: !isTicketed }, 'Refund quote'),
       h('button', { type: 'button', class: 'danger', onclick: () => requestRefund(), disabled: !isTicketed }, 'Request refund'),
     ),
+    state.priceCheck?.bookingId === booking.id && booking.status === 'booked' ? renderPriceCheck(state.priceCheck, booking) : null,
     ...renderAfterSales(booking),
     jsonDetails('Raw booking', booking.raw),
   ];
@@ -1038,10 +1044,97 @@ async function loadBooking(id) {
   }
 }
 
+function renderPriceCheck(check, booking) {
+  const changed = check.price && booking.price && (check.price.currency !== booking.price.currency || Math.abs(check.price.total - booking.price.total) > 0.005);
+  const extrasTotal = (check.extras ?? []).reduce((sum, e) => sum + (e.price?.amount ?? 0), 0);
+  const facts = [
+    ['Fare total', formatMoney(check.price)],
+    ['Extras', check.extras?.length ? formatAmount({ amount: extrasTotal, currency: check.extras[0].price?.currency ?? check.price?.currency }) : ''],
+    ['PNR', check.pnr],
+    ['Ticket by', check.ticketingDeadline],
+    ['Price holds until', check.validUntil],
+  ].filter(([, value]) => value);
+  return h(
+    'div',
+    { class: 'rules' },
+    h('h3', {}, 'Price check'),
+    changed ? h('div', { class: 'notice' }, `The price changed from ${formatMoney(booking.price)} to ${formatMoney(check.price)}.`) : null,
+    h('dl', { class: 'facts' }, facts.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
+    check.extras?.length
+      ? h(
+          'table',
+          {},
+          h('thead', {}, h('tr', {}, ['Passenger', 'Extra', 'Segments', 'Price'].map((t) => h('th', {}, t)))),
+          h('tbody', {}, check.extras.map((e) => h('tr', {}, h('td', {}, e.passenger), h('td', {}, e.description), h('td', {}, e.segments?.join(', ') ?? ''), h('td', {}, formatAmount(e.price))))),
+        )
+      : null,
+    h('p', { class: 'muted' }, 'Issue ticket checks the price again first, as PKFare requires.'),
+    jsonDetails('Raw price check', check.raw),
+  );
+}
+
+async function checkPrice() {
+  try {
+    state.priceCheck = await api('POST', providerPath(`/bookings/${encodeURIComponent(state.booking.id)}/price-check`));
+    renderBooking(state.booking);
+  } catch {
+    // error already shown
+  }
+}
+
+async function markIssued() {
+  if (!confirm(`Mark booking ${state.booking.id} as issued? This only works in the ${state.provider} sandbox, for a paid booking waiting for its tickets.`)) return;
+  try {
+    renderBooking(await api('POST', providerPath(`/bookings/${encodeURIComponent(state.booking.id)}/mark-issued`)));
+  } catch {
+    // error already shown
+  }
+}
+
+async function showWallet() {
+  let balance;
+  try {
+    balance = await api('GET', providerPath('/wallet'));
+  } catch {
+    return; // error already shown
+  }
+  const amount = (value, currency) => (value === undefined ? '' : formatAmount({ amount: value, currency: currency ?? '' }).trim());
+  const columns = ['Owner', 'Wallet', 'Status', 'Available', 'Withdrawable', 'Cash', 'Credit', 'Temporary credit', 'Deposit'];
+  $('#wallet').replaceChildren(
+    h(
+      'section',
+      {},
+      h('h2', {}, `${state.provider} wallet`),
+      h(
+        'table',
+        {},
+        h('thead', {}, h('tr', {}, columns.map((t) => h('th', {}, t)))),
+        h(
+          'tbody',
+          {},
+          balance.wallets.map((w) =>
+            h(
+              'tr',
+              {},
+              h('td', {}, w.owner),
+              h('td', {}, w.main ? 'Main' : `Sub-buyer${w.sharing ? `, ${w.sharing.toLowerCase()}` : ''}`),
+              h('td', {}, w.status ?? ''),
+              ...[w.available, w.withdrawable, w.cash, w.credit, w.temporaryCredit, w.deposit].map((v) => h('td', {}, amount(v, w.currency))),
+            ),
+          ),
+        ),
+      ),
+      balance.wallets.some((w) => !w.main && !w.currency) ? h('p', { class: 'muted' }, 'Sub-buyer amounts come without a currency; shared sub-buyer wallets use the main wallet.') : null,
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondary', onclick: () => $('#wallet').replaceChildren() }, 'Close')),
+    ),
+  );
+}
+
 async function issueTicket() {
   if (!confirm(`Issue tickets for booking ${state.booking.id} on ${state.provider}? This pays for the booking.`)) return;
   try {
     renderBooking(await api('POST', providerPath(`/bookings/${encodeURIComponent(state.booking.id)}/ticket`)));
+    state.priceCheck = null;
   } catch {
     // error already shown
   }
@@ -1162,6 +1255,7 @@ $('#book-form').addEventListener('submit', book);
 $('#fill-test-data').addEventListener('click', fillTestData);
 $('#reprice').addEventListener('click', () => state.priced && priceOffer(state.priced.id));
 $('#show-fare-rules').addEventListener('click', loadFareRules);
+$('#show-wallet').addEventListener('click', showWallet);
 $('#load-extras').addEventListener('click', loadExtras);
 $('#lookup-form').addEventListener('submit', (event) => {
   event.preventDefault();

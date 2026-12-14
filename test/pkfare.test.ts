@@ -119,7 +119,7 @@ describe('PKFare client', () => {
     assert.equal(req.headers['X-PK-Signature'], expected);
   });
 
-  it('sends lowercase "authentication" to every endpoint, as the request examples do', async () => {
+  it('sends lowercase "authentication" to all 18 endpoints, as the request examples do', async () => {
     // Many PKFare schemas say "Authentication", but PKFare answers that with P006 (seen live on
     // PrecisePricing V12); every request example says "authentication".
     const { provider, requests } = providerWith([
@@ -139,6 +139,8 @@ describe('PKFare client', () => {
       ['/json/refund-api/checkRefund', () => ({ body: fixture('pkfare/check-refund.json') })],
       ['/json/refundReimburse/check', () => ({ body: fixture('pkfare/check-reimbursed.json') })],
       ['/json/downloadAttachmentFile', () => ({ bytes: new Uint8Array([1]), headers: { 'content-type': 'application/pdf' } })],
+      ['/json/walletBalance', () => ({ body: fixture('pkfare/wallet-main.json') })],
+      ['/json/buyer/fake/modifyOrder', () => ({ body: fixture('pkfare/modify-order.json') })],
     ]);
     const [offer] = await provider.search(roundTrip);
     const priced = await provider.price(offer);
@@ -160,10 +162,14 @@ describe('PKFare client', () => {
     await provider.refund('1');
     await provider.getAfterSalesStatus('1');
     await provider.downloadDocument('f');
+    await provider.checkPrice('1');
+    await provider.getWalletBalance();
+    await provider.markIssuedForTesting('1');
 
     // The exact paths: PKFare's are case-sensitive, and the V14 spec has orderDetail/V14 where only v14 works.
     assert.deepEqual([...new Set(requests.map((r) => r.path))].sort(), [
       '/json/ancillaryPricingV7',
+      '/json/buyer/fake/modifyOrder',
       '/json/cancel',
       '/json/downloadAttachmentFile',
       '/json/orderDetail/v14',
@@ -179,6 +185,7 @@ describe('PKFare client', () => {
       '/json/shoppingV10',
       '/json/ticketing',
       '/json/voiding/v2',
+      '/json/walletBalance',
     ]);
     for (const req of requests) {
       assert.deepEqual(Object.keys(req.body.authentication ?? {}), ['partnerId', 'sign'], req.path);
@@ -971,5 +978,72 @@ describe('PKFare refund follow-up', () => {
     assert.equal(filenameFrom(`attachment; filename="x.pdf"; filename*=UTF-8''%E7%A5%A8.pdf`), '票.pdf');
     assert.equal(filenameFrom('inline'), undefined);
     assert.equal(filenameFrom(undefined), undefined);
+  });
+});
+
+describe('PKFare price check, wallet and sandbox issue', () => {
+  it('checks the price of a held booking with OrderPricing', async () => {
+    const { provider, requests } = providerWith([['orderPricingV6', () => ({ body: fixture('pkfare/order-pricing.json') })]]);
+    const check = await provider.checkPrice('9169953203701');
+    assert.deepEqual(requests[0].body.orderPricing, { orderNum: '9169953203701' });
+    assert.deepEqual({ ...check, raw: undefined, validUntil: undefined }, {
+      provider: 'pkfare',
+      bookingId: '9169953203701',
+      price: { total: 4073, base: 2862, taxes: 1211, currency: 'CNY' },
+      // Bags list their flights as "journeys", seats their segment as a list, in OrderPricing.
+      extras: [
+        { passenger: 'LIHONG LIN', type: 'BAG', description: 'Checked bag 36KG, 2 pieces', segments: [1, 2], price: { amount: 95, currency: 'CNY' } },
+        { passenger: 'LIHONG LIN', type: 'SEAT', description: 'Seat 46A (middle)', segments: [1], price: { amount: 40, currency: 'CNY' } },
+        { passenger: 'LIHONG LIN', type: 'SEAT', description: 'Seat 15A (middle)', segments: [2], price: { amount: 40, currency: 'CNY' } },
+      ],
+      pnr: 'A8GS1Q',
+      ticketingDeadline: '2023-11-09 13:47:00',
+      validUntil: undefined,
+      raw: undefined,
+    });
+    assert.match(check.validUntil!, /^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
+  });
+
+  it('reads the main and sub-buyer wallets', async () => {
+    const { provider, requests } = providerWith([['/json/walletBalance', () => ({ body: fixture('pkfare/wallet-main.json') })]]);
+    const balance = await provider.getWalletBalance();
+    assert.deepEqual(Object.keys(requests[0].body), ['authentication']);
+    assert.deepEqual(balance.wallets, [
+      {
+        owner: 'BUYER_MAIN_001',
+        main: true,
+        status: 'VALID',
+        currency: 'CNY',
+        available: 9999743325.65,
+        withdrawable: 9999743325.65,
+        cash: 9999743325.65,
+        credit: 0,
+        temporaryCredit: 0,
+        deposit: 0,
+      },
+      { owner: 'sub_buyer_test1', main: false, status: 'VALID', sharing: 'SEPARATE', available: 5630, withdrawable: 5630, cash: 5630, credit: 0 },
+      { owner: 'sub_buyer_test1', main: false, status: 'VALID', sharing: 'SHARED' },
+    ]);
+  });
+
+  it('says when the wallet is not activated', async () => {
+    const { provider } = providerWith([['/json/walletBalance', () => ({ body: fixture('pkfare/wallet-error.json') })]]);
+    await assert.rejects(provider.getWalletBalance(), (err: unknown) => err instanceof ProviderError && err.code === 'B207');
+  });
+
+  it('marks a paid sandbox order issued, then reads it again', async () => {
+    const { provider, requests } = providerWith([
+      ['/json/buyer/fake/modifyOrder', () => ({ body: fixture('pkfare/modify-order.json') })],
+      ['orderDetail/v14', () => ({ body: fixture('pkfare/order-detail-infant.json') })],
+    ]);
+    const booking = await provider.markIssuedForTesting('916711515478196501');
+    assert.deepEqual(requests[0].body.fakeModifyOrder, { orderNum: '916711515478196501' });
+    assert.equal(requests[1].path, '/json/orderDetail/v14');
+    assert.equal(booking.status, 'ticketed');
+  });
+
+  it('explains B034 when the order is not waiting for its tickets', async () => {
+    const { provider } = providerWith([['/json/buyer/fake/modifyOrder', () => ({ body: fixture('pkfare/modify-order-invalid.json') })]]);
+    await assert.rejects(provider.markIssuedForTesting('1'), /Only a paid order waiting for its tickets can be marked issued, and only in the sandbox/);
   });
 });

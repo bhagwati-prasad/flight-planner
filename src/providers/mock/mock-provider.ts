@@ -20,6 +20,7 @@ import type {
   Money,
   Offer,
   PenaltyRule,
+  PriceCheck,
   PricedOffer,
   RefundQuote,
   RefundRequest,
@@ -27,6 +28,8 @@ import type {
   UploadedDocument,
   VoidRequest,
   Voucher,
+  Wallet,
+  WalletBalance,
 } from '../../booking/types.ts';
 import { callLog } from '../../http.ts';
 
@@ -92,6 +95,8 @@ function record(operation: string, request: unknown, response: unknown) {
 export class MockProvider implements BookingProvider {
   readonly name = 'mock';
   readonly #bookings = new Map<string, Booking>();
+  /** The mock wallet tickets are paid from. */
+  #walletBalance = 100_000;
   readonly #quotes = new Map<string, { bookingId: string; request: RefundRequest }>();
   /** Booking id -> "passenger:segment" pairs already voided or refunded. */
   readonly #done = new Map<string, Set<string>>();
@@ -288,11 +293,51 @@ export class MockProvider implements BookingProvider {
     if (booking.status !== 'booked') {
       throw new ProviderError(this.name, 'INVALID_STATUS', `Booking ${bookingId} is ${booking.status}; only held bookings can be ticketed`);
     }
+    // Paid from the mock wallet: the fare plus any extras.
+    const cost = round2((booking.price?.total ?? 0) + (booking.ancillaries ?? []).reduce((sum, a) => sum + (a.price?.amount ?? 0), 0));
+    if (cost > this.#walletBalance) {
+      throw new ProviderError(this.name, 'INSUFFICIENT_BALANCE', `The wallet has USD ${this.#walletBalance.toFixed(2)}; these tickets cost USD ${cost.toFixed(2)}`);
+    }
+    this.#walletBalance = round2(this.#walletBalance - cost);
     booking.status = 'ticketed';
     booking.providerStatus = 'TICKETED';
     for (const passenger of booking.passengers) passenger.ticketNumbers = [`999-${randomDigits(10)}`];
-    record('ticket', { bookingId }, { status: booking.providerStatus });
+    record('ticket', { bookingId }, { status: booking.providerStatus, paid: cost });
     return structuredClone(booking);
+  }
+
+  async checkPrice(bookingId: string): Promise<PriceCheck> {
+    const booking = this.#find(bookingId);
+    if (booking.status !== 'booked') {
+      throw new ProviderError(this.name, 'INVALID_STATUS', `Booking ${bookingId} is ${booking.status}; only held bookings can be price-checked`);
+    }
+    const check: PriceCheck = {
+      provider: this.name,
+      bookingId,
+      price: booking.price,
+      ...(booking.ancillaries?.length ? { extras: booking.ancillaries } : {}),
+      pnr: booking.pnr,
+      ticketingDeadline: booking.ticketingDeadline,
+      validUntil: `${utcTime(0.5)} UTC`,
+      raw: { bookingId },
+    };
+    record('price-check', { bookingId }, { total: booking.price?.total });
+    return structuredClone(check);
+  }
+
+  async getWalletBalance(): Promise<WalletBalance> {
+    const wallet: Wallet = {
+      owner: 'MOCK_BUYER',
+      main: true,
+      status: 'VALID',
+      currency: 'USD',
+      available: this.#walletBalance,
+      withdrawable: this.#walletBalance,
+      cash: this.#walletBalance,
+      credit: 0,
+    };
+    record('wallet', {}, { available: this.#walletBalance });
+    return { provider: this.name, wallets: [wallet], raw: { available: this.#walletBalance } };
   }
 
   async getBooking(bookingId: string): Promise<Booking> {

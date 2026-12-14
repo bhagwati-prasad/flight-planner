@@ -18,7 +18,7 @@ Points use a 1, 2, 3, 5, 8 scale.
 | Providers | `pkfare`, `amadeus`, `mock`, one provider per request | Each API is tested on its own. The mock lets the UI and tests run with no credentials. |
 | PKFare auth | Both legacy `sign = MD5(partnerId + partnerKey)` and Signature V2 (HMAC-SHA256 `X-PK-*` headers), chosen with `PKFARE_AUTH` | The account manager sets the mode per Partner ID. |
 | Amadeus | Enterprise (`test.travel.api.amadeus.com`), OAuth2 client credentials | This matches the swagger files in `docs/amadeus-api` and includes ticket issuance. |
-| State | Search and priced offers are kept in memory for 30 minutes. Bookings are not stored; they are always read from the provider. | No database. Restarting the server just means searching again. |
+| State | Search and priced offers are kept in memory for 30 minutes. Bookings are always read from the provider; the app also records the ones it has seen in SQLite, only to list them (FP-E10). | Restarting the server just means searching again. |
 | UI | One static HTML page with plain browser JavaScript, served by Express, calling the same REST API | Nothing to build. The page shows every provider request and response. |
 | Scope | Core flow first. Fare rules, ancillaries and void/refund are later epics. | You chose "core first, extras next". |
 
@@ -32,7 +32,7 @@ Points use a 1, 2, 3, 5, 8 scale.
 | `price(offer)` | Confirm the price and seats of one offer | `POST /json/precisePricing_V12` | `POST /v1/shopping/flight-offers/pricing` |
 | `book({offer, passengers, contact})` | Create a held booking (PNR) | `POST /json/preciseBooking_V8` | `POST /v1/booking/flight-orders` |
 | `issueTicket(bookingId)` | Pay and issue tickets | `POST /json/orderPricingV6`, then `POST /json/ticketing` (OrderPricing is mandatory before ticketing) | `POST /v1/booking/flight-orders/{id}/issuance` |
-| `getBooking(bookingId)` | Read the current state | `POST /json/orderDetail/V14` | `GET /v1/booking/flight-orders/{id}` |
+| `getBooking(bookingId)` | Read the current state | `POST /json/orderDetail/v14` | `GET /v1/booking/flight-orders/{id}` |
 | `cancel(bookingId)` | Cancel an unticketed booking | `POST /json/cancel` | `DELETE /v1/booking/flight-orders/{id}` |
 
 Normalized booking status: `pending`, `booked`, `ticketing`, `ticketed`, `cancelled`, `failed`,
@@ -56,7 +56,10 @@ time taken, request and response bodies, with secrets masked).
 | `POST /api/:provider/fare-rules` | `{ offerId }` (`offerId` of a priced offer) | `FareRules` |
 | `POST /api/:provider/bookings` | `{ offerId, passengers, contact }` (`offerId` of a priced offer) | `Booking` |
 | `GET /api/:provider/bookings/:id` | | `Booking` |
+| `POST /api/:provider/bookings/:id/price-check` | | `PriceCheck` |
 | `POST /api/:provider/bookings/:id/ticket` | | `Booking` |
+| `POST /api/:provider/bookings/:id/mark-issued` | | `Booking` (PKFare sandbox only) |
+| `GET /api/:provider/wallet` | | `WalletBalance` |
 | `DELETE /api/:provider/bookings/:id` | | `CancelResult` |
 
 ---
@@ -116,7 +119,7 @@ Acceptance criteria:
 | FP-16 | Ticket: OrderPricing V6, then Ticketing, then OrderDetail to return the new state. | 3 | Done |
 | FP-17 | Get booking: OrderDetail V14, with order status mapped to normalized status. | 2 | Done |
 | FP-18 | Cancel: CancelOrder. | 1 | Done |
-| FP-19 | Run the full flow in the PKFare sandbox (recommended test airlines: AK, UO, TG) and fix any mapping problems. First run: search worked, pricing failed with P006 because the request sent `Authentication`; fixed (see below), and pricing now works live. Fetching a booking then failed with HTTP 404 (wrong case in the OrderDetail path); fixed, and booking and fetching a booking now work live. Still to try live: fare rules, bags and seats, ticketing, cancel, void and refund. | 3 | In progress (you are testing) |
+| FP-19 | Run the full flow in the PKFare sandbox (recommended test airlines: AK, UO, TG) and fix any mapping problems. First run: search worked, pricing failed with P006 because the request sent `Authentication`; fixed (see below), and pricing now works live. Fetching a booking then failed with HTTP 404 (wrong case in the OrderDetail path); fixed, and booking and fetching a booking now work live. Still to try live: fare rules, bags and seats, price check, wallet balance, ticketing, mark issued, cancel, void and refund. | 3 | In progress (you are testing) |
 
 Acceptance criteria:
 - Any response with `errorCode` other than `"0"` becomes a provider error with that code and message.
@@ -235,6 +238,22 @@ Acceptance criteria:
 - Only what the list shows is stored: no passports, birth dates, emails or phone numbers, because the database file is committed. Passenger names and booking references are stored; commit the file only with test bookings in it.
 - Tests use in-memory databases, so running them never changes the committed file.
 - Queue List: the spec's schema has lists where its example has single objects, writes `dateTime` where the example writes `datetime`, and its example links to `/v1/queue-list/pnr?queueNumber=` while the operation is `GET /office/queues/{queue-id}`. The operation's path is used and both shapes are read; check the path when testing live.
+
+### FP-E11: Price check, wallet and sandbox issue (Done; not yet tested against the live provider)
+
+| Key | Story | Points | Status |
+| --- | --- | --- | --- |
+| FP-50 | Check the price of a held booking without paying: `checkPrice(bookingId)`, `POST /api/:provider/bookings/:id/price-check`. PKFare: OrderPricing V6 (`/json/orderPricingV6`), mapped to the fare, the booked extras, the PNR and the ticketing deadline. The page has "Check price" on a held booking and says when the price changed. | 2 | Done |
+| FP-51 | Wallet balance: `getWalletBalance()`, `GET /api/:provider/wallet`. PKFare: WalletBalance (`/json/walletBalance`), the main wallet and sub-buyer wallets. The mock has a USD 100,000 wallet that ticketing pays from, and refuses to ticket when it runs out. A "Wallet balance" button at the top of the page. | 2 | Done |
+| FP-52 | Sandbox issue: `markIssuedForTesting(bookingId)`, `POST /api/:provider/bookings/:id/mark-issued`. PKFare: ModifyOrderStatus (`/json/buyer/fake/modifyOrder`), which marks a paid order waiting for its tickets as issued, so that void and refund can be tried in the sandbox; then OrderDetail for the new state. The page has "Mark issued (sandbox)" for a booking in `ticketing`, behind a confirmation. | 2 | Done |
+
+Acceptance criteria:
+- None of these is a step of the booking flow, so all three are optional in the interface; Amadeus answers 501 (not in its specs).
+- OrderPricing must be at most 30 minutes old when tickets are issued, so Issue ticket keeps running its own OrderPricing first; the price check says until when its price holds.
+- OrderPricing writes bags' flights as `journeys` and a seat's segment as a list, unlike PreciseBooking; both are read.
+- WalletBalance: sub-buyer amounts come without a currency, and SHARED sub-buyer wallets without amounts; the page says so instead of guessing.
+- ModifyOrderStatus answers B034 for an order that is not paid and waiting for tickets; the error says that. The booking it returns is recorded in the bookings list.
+- Every PKFare request still carries the lowercase `authentication` object (the test covering every endpoint now has 18 paths).
 
 ## 5. Risks and open questions
 
