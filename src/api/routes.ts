@@ -170,7 +170,9 @@ export function createApiRouter(providers: ProviderEntry[], store: OfferStore, h
     '/:provider/bookings',
     handle(async (provider, req) => {
       const offer = findPricedOffer(provider, parseOfferId(req.body), 'book');
-      const { passengers, contact } = parseBookingDetails(req.body, offer, store.getAncillaries(offer.id));
+      const { passengers, contact } = parseBookingDetails(req.body, offer, store.getAncillaries(offer.id), {
+        addressRequiredBy: provider.contactAddressRequired ? provider.name : undefined,
+      });
       return remember(await provider.book({ offer, passengers, contact }));
     }),
   );

@@ -500,6 +500,8 @@ function orderToBooking(order: AmFlightOrder, raw: unknown): Booking {
 
 export class AmadeusProvider implements BookingProvider {
   readonly name = 'amadeus';
+  // Orders without contacts[0].address fail with 32171 "MANDATORY DATA MISSING: address needed".
+  readonly contactAddressRequired = true;
   readonly #client: AmadeusClient;
 
   constructor(client: AmadeusClient) {
@@ -659,6 +661,8 @@ export class AmadeusProvider implements BookingProvider {
               purpose: 'STANDARD',
               emailAddress: contact.email,
               phones: [{ deviceType: 'MOBILE', countryCallingCode: contact.phoneCountryCode, number: contact.phone }],
+              // Same field names as the spec: lines, postalCode, cityName, countryCode.
+              ...(contact.address ? { address: contact.address } : {}),
             },
           ],
         },

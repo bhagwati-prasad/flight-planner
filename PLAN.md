@@ -132,7 +132,7 @@ Live findings (FP-19):
 - OrderDetail answered HTTP 404 on `/json/orderDetail/V14`: the V14 spec's path has a capital V, but its versioning table (and every older version) says `/json/orderDetail/v14`, and PKFare's paths are case-sensitive. Fixed; the other 15 paths were checked against their docs and a test pins all 16. (The older doc pages list the refund, void and file APIs without `/json`; those are the form-encoded `param=` versions, so the `/json` paths are the right ones for JSON.)
 - After that, every request was compared with its documented example. Two more changes, to match the examples where they add to the schema: RefundPricing sends `pnr`/`airPnr` on each ticket as well as on the segment, and PreciseBooking sends `sex` in `ancillaryPassenger`. Other differences are optional fields, or numbers sent where examples use strings (search proves PKFare accepts either).
 
-### FP-E5: Amadeus provider (Done; not yet tested against the live test environment)
+### FP-E5: Amadeus provider (Done; live testing in progress)
 
 | Key | Story | Points | Status |
 | --- | --- | --- | --- |
@@ -142,12 +142,14 @@ Live findings (FP-19):
 | FP-23 | Book: Flight Create Orders (travelers, documents, contact). | 3 | Done |
 | FP-24 | Ticket: Flight Order Issue, with the form of payment set by `AMADEUS_PAYMENT_METHOD` (default `CASH`). | 2 | Done |
 | FP-25 | Get booking (Flight Order Management GET) and cancel (DELETE). | 2 | Done |
-| FP-26 | Run the full flow in the Amadeus Enterprise test environment and fix any mapping problems (office ID, ticketing agreement, form of payment). | 3 | To Do (needs your credentials) |
+| FP-26 | Run the full flow in the Amadeus Enterprise test environment and fix any mapping problems (office ID, ticketing agreement, form of payment). First run: booking failed with 32171 MANDATORY DATA MISSING, "address needed" at `/data/contacts[0]/address`; fixed by FP-53. | 3 | In progress (you are testing) |
+| FP-53 | Contact address: `contact.address` (`lines`, `cityName`, `postalCode`, `countryCode`, Amadeus's own names), sent as `contacts[0].address`. Required for Amadeus: the API answers 400 without it and Amadeus is not called. Optional elsewhere; PKFare takes it as its `address` and `postcode`. The page has an Address section marked "required for Amadeus". | 1 | Done |
 
 Acceptance criteria:
 - Amadeus `errors[]` responses become provider errors (code, title and detail).
 - A 401 response clears the cached token and retries once.
 - Traveler IDs in the order match the `travelerPricings` of the priced offer.
+- The order's contact carries an address: street (1 or 2 lines), city (Amadeus's pattern: letters, spaces, hyphens, up to 35), optional postal code, 2-letter country code. A partly filled address is checked in full for every provider.
 - Unit tests cover the token cache and every request and response mapping, using a fake `fetch`.
 
 ### FP-E6: Test web page (Done)

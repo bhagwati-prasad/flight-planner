@@ -10,6 +10,7 @@ import type {
   RefundReason,
   RefundRequest,
   VoidRequest,
+  Address,
   Contact,
   Passenger,
   PassengerCounts,
@@ -268,11 +269,13 @@ function parseAncillaryIds(
 /**
  * Checks passengers and contact against the priced offer being booked.
  * `ancillaries` are the bags and seats loaded for the offer, if any.
+ * `addressRequiredBy` names the provider when it needs the contact's address.
  */
 export function parseBookingDetails(
   body: unknown,
   offer: PricedOffer,
   ancillaries?: AncillaryOption[],
+  { addressRequiredBy }: { addressRequiredBy?: string } = {},
 ): { passengers: Passenger[]; contact: Contact } {
   const problems = new Problems();
   const input = isObject(body) ? body : {};
@@ -346,6 +349,28 @@ export function parseBookingDetails(
   if (!/^\d{1,4}$/.test(contact.phoneCountryCode)) problems.add('contact.phoneCountryCode must be 1 to 4 digits, e.g. 65');
   if (!/^\d{4,15}$/.test(contact.phone)) problems.add('contact.phone must be 4 to 15 digits');
 
+  const address = parseAddress(c.address, problems);
+  if (address) contact.address = address;
+  else if (addressRequiredBy) problems.add(`contact.address is required for ${addressRequiredBy}: street (lines), cityName and countryCode`);
+
   problems.throwIfAny();
   return { passengers, contact };
+}
+
+/** An address is optional, but when any part of it is given it must be complete. */
+function parseAddress(value: unknown, problems: Problems): Address | undefined {
+  const a = isObject(value) ? value : {};
+  const lines = (Array.isArray(a.lines) ? a.lines : []).map(text).filter(Boolean);
+  const cityName = text(a.cityName);
+  const postalCode = text(a.postalCode);
+  const countryCode = text(a.countryCode).toUpperCase();
+  if (!lines.length && !cityName && !postalCode && !countryCode) return undefined;
+
+  if (!lines.length) problems.add('contact.address.lines must start with the street address');
+  if (lines.length > 2) problems.add('contact.address.lines takes at most 2 lines');
+  // Amadeus's own pattern for cityName.
+  if (!/^[A-Za-z -]{1,35}$/.test(cityName)) problems.add('contact.address.cityName must be 1 to 35 letters, spaces or hyphens');
+  if (postalCode && !/^[A-Za-z0-9 -]{2,10}$/.test(postalCode)) problems.add('contact.address.postalCode must be 2 to 10 letters, digits, spaces or hyphens');
+  if (!/^[A-Z]{2}$/.test(countryCode)) problems.add('contact.address.countryCode must be a 2-letter country code');
+  return { lines, cityName, ...(postalCode ? { postalCode } : {}), countryCode };
 }

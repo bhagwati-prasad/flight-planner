@@ -116,6 +116,19 @@ export interface Contact {
   /** Country calling code without "+", e.g. "65". */
   phoneCountryCode: string;
   phone: string;
+  /** Required by Amadeus (see `BookingProvider.contactAddressRequired`); optional elsewhere. */
+  address?: Address;
+}
+
+/** A postal address, with the field names Amadeus uses. */
+export interface Address {
+  /** Street address, then optionally apartment, unit, building or floor (at most 2 lines). */
+  lines: string[];
+  /** Letters, spaces and hyphens, up to 35, e.g. "Singapore". */
+  cityName: string;
+  postalCode?: string;
+  /** ISO 3166-1 alpha-2, e.g. "SG". */
+  countryCode: string;
 }
 
 /**
@@ -426,6 +439,12 @@ export interface FareRules {
 /** The booking flow every provider implements. */
 export interface BookingProvider {
   readonly name: string;
+
+  /**
+   * True when book() needs `contact.address`. Amadeus does: without one its orders fail with
+   * 32171 "MANDATORY DATA MISSING: address needed".
+   */
+  readonly contactAddressRequired?: boolean;
 
   /** Find offers for the requested legs and passengers. */
   search(request: SearchRequest): Promise<Offer[]>;

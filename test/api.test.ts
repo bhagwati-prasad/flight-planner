@@ -15,6 +15,8 @@ const providerFetch = fakeFetch([
   ['shoppingV10', () => ({ body: fixture('pkfare/shopping-roundtrip.json') })],
   ['/v1/security/oauth2/token', () => ({ body: { access_token: 'secret-token', expires_in: 1799 } })],
   ['/v2/shopping/flight-offers', () => ({ body: fixture('amadeus/search.json') })],
+  ['/v1/shopping/flight-offers/pricing', () => ({ body: fixture('amadeus/pricing.json') })],
+  ['/v1/booking/flight-orders', () => ({ body: fixture('amadeus/create-order.json') })],
   ['/json/uploadAttachmentFile', () => ({ body: fixture('pkfare/upload.json') })],
 ]);
 const env = {
@@ -219,6 +221,44 @@ describe('REST API', () => {
     for (const secret of ['PARTNER-KEY', legacySign('PARTNER', 'PARTNER-KEY'), 'CLIENT-SECRET', 'secret-token']) {
       assert.ok(!everything.includes(secret), `${secret} leaked`);
     }
+  });
+
+  // After the masking test, which needs the first Amadeus call (the token request).
+  it('needs a contact address to book with Amadeus, and sends it on the order contact', async () => {
+    const search = await call('POST', '/amadeus/search', { ...oneWay, passengers: { adults: 1, children: 1, infants: 0 } });
+    const priced = await call('POST', '/amadeus/price', { offerId: search.json.data[0].id });
+    assert.equal(priced.status, 200);
+    assert.deepEqual(priced.json.data.passengers, { adults: 1, children: 1, infants: 0 });
+    const travellers = [passengers[0], { ...passengers[1], type: 'CHD', firstName: 'Emma', gender: 'F', dateOfBirth: '2018-05-01' }];
+    const book = (extra: object) => call('POST', '/amadeus/bookings', { offerId: priced.json.data.id, passengers: travellers, contact: { ...contact, ...extra } });
+    const orders = () => providerFetch.requests.filter((r) => r.path === '/v1/booking/flight-orders');
+    const ordersBefore = orders().length;
+
+    const missing = await book({});
+    assert.equal(missing.status, 400);
+    assert.deepEqual(missing.json.error.details, ['contact.address is required for amadeus: street (lines), cityName and countryCode']);
+    const partial = await book({ address: { lines: [' '], cityName: 'Singapore', countryCode: 'Singapore' } });
+    assert.deepEqual(partial.json.error.details, [
+      'contact.address.lines must start with the street address',
+      'contact.address.countryCode must be a 2-letter country code',
+    ]);
+    assert.equal(orders().length, ordersBefore, 'Amadeus is not called without a complete address');
+
+    const booked = await book({ address: { lines: ['1 Raffles Place', ''], cityName: 'Singapore', postalCode: '048616', countryCode: 'sg' } });
+    assert.equal(booked.status, 200);
+    assert.deepEqual(orders().at(-1)!.body.data.contacts[0].address, {
+      lines: ['1 Raffles Place'],
+      cityName: 'Singapore',
+      postalCode: '048616',
+      countryCode: 'SG',
+    });
+  });
+
+  it('books without an address where the provider does not need one', async () => {
+    const search = await call('POST', '/mock/search', oneWay);
+    const priced = await call('POST', '/mock/price', { offerId: search.json.data[0].id });
+    const booked = await call('POST', '/mock/bookings', { offerId: priced.json.data.id, passengers, contact });
+    assert.equal(booked.status, 200);
   });
 
   it('returns fare rules for a priced offer', async () => {

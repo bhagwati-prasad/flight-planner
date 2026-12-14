@@ -69,6 +69,16 @@
               <label>Phone <input name="phone" required></label>
             </div>
           </fieldset>
+          <fieldset id="address-fields">
+            <legend>Address <span class="tag">required for Amadeus</span></legend>
+            <div class="grid">
+              <label class="wide">Street <input name="addressLine1" placeholder="1 Raffles Place"></label>
+              <label class="wide">Line 2 (optional) <input name="addressLine2" placeholder="Unit, floor or building"></label>
+              <label>City <input name="cityName" placeholder="Singapore" pattern="[A-Za-z \-]{1,35}" title="Letters, spaces and hyphens"></label>
+              <label>Postal code (optional) <input name="postalCode" placeholder="048616"></label>
+              <label>Country code <input name="countryCode" placeholder="SG" maxlength="2"></label>
+            </div>
+          </fieldset>
           <div class="actions">
             <button type="button" id="fill-test-data" class="secondary">Fill test data</button>
             <button type="button" id="reprice" class="secondary">Price again</button>
